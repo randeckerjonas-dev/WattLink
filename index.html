@@ -819,7 +819,17 @@ const I=(n,s=22)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24
 const ic=(n,s)=>h('span',{html:I(n,s),style:'display:inline-flex'});
 
 /* ───────── Daten ───────── */
-const KEY='wattlink.v1';
+/* Lokale Daten gehören immer genau einem Besitzer: '' = kein Konto, sonst die Konto-ID. Jeder Besitzer hat eigenen Speicher
+   (localStorage-Schlüssel, IndexedDB-Datenbank, Merker für unterbrochenes Training). Was ohne Konto entsteht, bleibt ohne Konto; nach dem Abmelden ist es wieder da.
+   Wer vor dieser Version schon Daten hatte: Sie behalten ihre alten Namen (wattlink.v1, wattlink) beim damaligen Konto bzw. ohne Konto. */
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}};
+if(lsGet('wattlink-owner')===null&&lsGet('wattlink-uid')){lsSet('wattlink-legacy',lsGet('wattlink-uid'));lsSet('wattlink-owner',lsGet('wattlink-uid'))}
+const LEGACY=lsGet('wattlink-legacy')||'';
+let OWNER=lsGet('wattlink-owner')||'';
+const ownSfx=o=>o?(o===LEGACY?'':'.u.'+o):(LEGACY?'.anon':'');
+const keyFor=o=>'wattlink.v1'+ownSfx(o),liveFor=o=>'wattlink-live'+ownSfx(o),dbFor=o=>o?(o===LEGACY?'wattlink':'wattlink-u-'+o):(LEGACY?'wattlink-anon':'wattlink');
+let KEY=keyFor(OWNER),DBN=dbFor(OWNER),LIVEK=liveFor(OWNER);
 const IDLE_W=50;
 const C={warm:'#8ecbf5',cool:'#8fd9c8',rec:'#cdbfff',none:'#a49fc4'};
 let S=null;
@@ -871,7 +881,7 @@ function load(){
     if(j&&Array.isArray(j.programs)){j.settings=Object.assign(defaults(),j.settings);j.categories=j.categories||[];ensureStd(j);return j}}catch(e){}
   return seed();
 }
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('wattlink',2);
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open(DBN,2);
   r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('kv'))d.createObjectStore('kv');if(!d.objectStoreNames.contains('recs'))d.createObjectStore('recs');if(!d.objectStoreNames.contains('runs'))d.createObjectStore('runs',{keyPath:'id'})};
   r.onsuccess=()=>res(r.result);r.onerror=()=>rej()})}
 /* Einheiten: 'runs' = Kurzfassung (Liste), 'recs' = Sekundenwerte + Blöcke (zum Analysieren, getrennt gespeichert) */
@@ -911,6 +921,15 @@ function applyAppearance(){
   const m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content',g('--bgs'));
 }
 applyAppearance();
+/* Besitzer wechseln (Anmelden: Konto, Abmelden: kein Konto): lädt den Speicher des neuen Besitzers; Spotify-Verbindung gehört zum Gerät und bleibt */
+function switchOwner(o){
+  o=o||'';if(o===OWNER)return;
+  const sp=S&&S.settings&&S.settings.spId;
+  OWNER=o;lsSet('wattlink-owner',o);KEY=keyFor(o);DBN=dbFor(o);LIVEK=liveFor(o);
+  S=load();if(sp&&!S.settings.spId)S.settings.spId=sp;
+  persistLocal();applyAppearance();
+  try{stt.loaded=false;FtpCalc.last=null}catch(e){}
+}
 
 /* ───────── Konto + Cloud (Firebase Auth + Firestore) ─────────
    Anmeldung per E-Mail + Passwort (min. 8 Zeichen) oder Google. Alte Konten (Benutzername → name@wattlink.app) melden sich weiter
@@ -1163,18 +1182,14 @@ const Cloud={
     if(this.starting)return;
     this.starting=true;
     const uid=this.user.uid;this.setSt('sync');
+    if(OWNER!==uid){switchOwner(uid);this.refreshUI()}   // Konto-Daten haben ihren eigenen Speicher; Daten ohne Konto bleiben unberührt
     try{
       const snap=await withTO(this.sdk.fs.getDoc(this.ref()));
-      const known=LS('wattlink-uid')===uid,lts=S._ts||0;
+      const lts=S._ts||0;
       if(!snap.exists()){await this.push()}
       else{
         const r=snap.data(),rts=r.ts||0;
-        if(!lts)this.apply(r);
-        else if(known){if(rts>lts)this.apply(r);else if(lts>rts)await this.push()}
-        else if(rts!==lts){
-          const useCloud=await confirmDialog({title:'Daten abgleichen',text:'Auf diesem Gerät und im Konto gibt es unterschiedliche Programme und Einstellungen. Welche sollen gelten?',ok:'Aus dem Konto',cancel:'Dieses Gerät'});
-          if(useCloud)this.apply(r);else{S._ts=Math.max(lts,rts)+1;await this.push()}
-        }
+        if(!lts||rts>lts)this.apply(r);else if(lts>rts)await this.push();
       }
       LS('wattlink-uid',uid);
       await this.syncRuns();
@@ -1276,9 +1291,12 @@ const Cloud={
   async wipeLocal(){
     this.stopListen();clearTimeout(this.timer);clearTimeout(this.retryT);this.dirty=false;this.needSetup=false;this.user=null;
     LSKEYS.forEach(k=>LS(k,null));
-    const spKeep=S.settings&&S.settings.spId;
-    S=seed();if(spKeep)S.settings.spId=spKeep;persistLocal();applyAppearance();   // Spotify-Verbindung (Client-ID + Token) bleibt beim Abmelden/Anmelden erhalten
-    try{await idbTx(['runs','recs'],'readwrite',tx=>{tx.objectStore('runs').clear();tx.objectStore('recs').clear()})}catch(e){}
+    const old=OWNER;
+    if(old){   // Konto-Daten vom Gerät entfernen; die Daten ohne Konto bleiben unberührt und erscheinen wieder
+      switchOwner('');
+      lsSet(keyFor(old),null);lsSet(liveFor(old),null);
+      try{indexedDB.deleteDatabase(dbFor(old))}catch(e){}
+    }
     this.pending=null;this.st='';this.emit();
   },
   async logout(){
@@ -2289,9 +2307,11 @@ V.play={
     setPauseIcon();$('#pl-ovr').classList.remove('show');
     $('#pl-dbg').style.display=Device.mode==='sim'&&Device.state==='on'?'flex':'none';
     if(Device.state!=='on')toast('Nicht verbunden – Programm läuft ohne Gerät');
+    play.rec=[];play.recOff=0;play.startedAt=Date.now();
+    buildArcs();   // Ringe vor dem ersten tick() bauen: mit echten Gerätewerten zeichnet tick() sofort in die Ringe (ohne sie brach der Start ab: keine Werte, keine Zonen, keine Startzeit)
     clearInterval(play.timer);play.timer=setInterval(tick,250);tick();
-    play.rec=[];play.recOff=0;play.startedAt=Date.now();clearInterval(play.recT);play.recT=setInterval(recTick,1000);
-    Music.start();buildArcs();
+    clearInterval(play.recT);play.recT=setInterval(recTick,1000);
+    Music.start();
     startRaf();
   },
   redraw(){play.secDrawn=-1;playUI()}
@@ -2536,7 +2556,6 @@ $('#btn-skip').addEventListener('click',()=>{
 $('#btn-exit').addEventListener('click',askExit);
 /* Laufende Aufzeichnung wird lokal gesichert (alle 10 s und beim Verlassen der Seite). Nach einem Abbruch (App beendet, Seite neu geladen)
    kann das Training fortgesetzt oder als Einheit gespeichert werden. Gelöscht wird erst nach Speichern/Verwerfen. */
-const LIVEK='wattlink-live';
 function liveSave(){
   if(!play.running||play.i<0||!play.p)return;
   try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,endWhy:play.endWhy||null,
@@ -2590,7 +2609,7 @@ function buildRun(status){
   const col=(i,minV)=>act.map(r=>r[i]).filter(v=>v!=null&&v>=minV);
   const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null,max=a=>a.length?Math.max(...a):null;
   const w=col(2,0),hr=col(4,1),c=col(3,0);
-  const sm={id:uid(),start:play.startedAt,end:Date.now(),name:play.p.name,progId:play.p.id,color:play.cat,status,
+  const sm={id:uid(),start:play.startedAt||Date.now()-Math.round(play.elapsed)*1000,end:Date.now(),name:play.p.name,progId:play.p.id,color:play.cat,status,
     planned:Math.round(play.total),elapsed:Math.round(play.elapsed),moving:act.length,n:rows.length,ftp:S.settings.ftp,hrMax:S.settings.maxHr,lthr:lthr(),
     avgW:avg(w),maxW:max(w),avgHr:avg(hr),maxHr:max(hr),avgRpm:avg(c)};
   { const bd=bodyNow();if(bd.kg||bd.age!=null)sm.body=bd; }
@@ -2821,8 +2840,8 @@ function buildAuth(mode){
     err.textContent='';setBusy(true);
     try{
       if(mode==='in'){await Cloud.login(val('id'),val('pw'));await afterAuth()}
-      else if(mode==='up'){await Cloud.register({name:val('name').trim(),username:val('username'),email:val('email').trim(),pw:val('pw')});toast('Konto erstellt – Bestätigungs-Mail gesendet');await afterAuth()}
-      else if(mode==='setup'){await Cloud.finishSetup({name:val('name').trim(),username:val('username')});toast('Profil gespeichert');await afterAuth()}
+      else if(mode==='up'){await Cloud.register({name:val('name').trim(),username:val('username'),email:val('email').trim(),pw:val('pw')});toast('Konto erstellt – Bestätigungs-Mail gesendet');regMark(true);await afterAuth();regCheck()}
+      else if(mode==='setup'){await Cloud.finishSetup({name:val('name').trim(),username:val('username')});toast('Profil gespeichert');regMark(true);await afterAuth();regCheck()}
       else{await Cloud.reset(val('email').trim());showResetDone()}
     }catch(e){
       if(e&&!e.silent)err.textContent=e.msg||'Fehler';
@@ -3095,18 +3114,22 @@ const FtpCalc={
   }
 };
 /* ───────── FTP-Modell V5, Schritt 2b: Pflichtabfrage beim Start ───────── */
-/* Vollbild, solange FTP, Quelle (gemessen/geschätzt), Geburtsdatum oder Geschlecht fehlen. Vorhandene Felder (ftp, birth, sex) werden wiederverwendet; neu ist nur ftpSource. */
+/* Vollbild direkt nach der Registrierung (E-Mail/Passwort oder Google-Einrichtung), bis FTP, Quelle (gemessen/geschätzt), Geburtsdatum und Geschlecht ausgefüllt sind.
+   Wer schon ein Konto hat oder ohne Konto arbeitet, sieht sie nie. Der Merker liegt pro Konto im Browser (so übersteht er einen Neustart mitten in der Abfrage), nicht in den Einstellungen.
+   Vorhandene Felder (ftp, birth, sex) werden wiederverwendet; neu ist nur ftpSource. */
 const birthOk=b=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(b||''))return false;const t=new Date(b).getTime();return isFinite(t)&&t<=Date.now()&&b>='1900-01-01'};
 const ftpOk=v=>isFinite(v)&&v>=50&&v<=500;
-const regMissing=()=>{const s=S.settings;return !ftpOk(s.ftp)||(s.ftpSource!=='measured'&&s.ftpSource!=='estimated')||!birthOk(s.birth)||(s.sex!=='m'&&s.sex!=='f')};
+const regKey=()=>Cloud.user?'wattlink-reg-'+Cloud.user.uid:null;
+const regPending=()=>{const k=regKey();return !!k&&LS(k)==='1'};
+const regMark=on=>{const k=regKey();if(k)LS(k,on?'1':null)};
 let regEl=null;
 function regCheck(){
-  if(!regMissing()||cur()==='auth'){if(regEl){regEl.remove();regEl=null}return}
+  if(!regPending()||cur()==='auth'){if(regEl){regEl.remove();regEl=null}return}
   if(regEl)return;
   const s=S.settings,d={ftp:ftpOk(s.ftp)?Math.round(s.ftp):'',src:s.ftpSource||'',birth:birthOk(s.birth)?s.birth:'',sex:s.sex||''};
   const go1=h('button',{type:'button',class:'btn primary',disabled:true,onclick:()=>{
     if(!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex))return;
-    s.ftp=Math.round(d.ftp);s.ftpSource=d.src;s.birth=d.birth;s.sex=d.sex;save();
+    s.ftp=Math.round(d.ftp);s.ftpSource=d.src;s.birth=d.birth;s.sex=d.sex;save();regMark(false);
     regCheck();render();
   }},'Weiter');
   const chk=()=>{go1.disabled=!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex)};
@@ -3122,8 +3145,7 @@ function regCheck(){
       h('div',{class:'field'},h('div',{class:'fl'},'Die FTP ist'),segmented([['measured','Gemessen'],['estimated','Geschätzt']],d.src,k=>{d.src=k;chk()},'sm')),
       h('div',{class:'field'},h('div',{class:'fl'},'Geburtsdatum'),h('div',{class:'ctl'},bIn)),
       h('div',{class:'field'},h('div',{class:'fl'},'Geschlecht'),segmented([['m','Männlich'],['f','Weiblich']],d.sex,k=>{d.sex=k;chk()},'sm'))),
-    h('div',{class:'addrow'},go1),
-    Cloud.on&&h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>go('auth',{mode:'in'})},'Ich habe schon ein Konto')));
+    h('div',{class:'addrow'},go1));
   document.body.append(regEl);chk();
 }
 Cloud.listeners.add(regCheck);
@@ -3573,7 +3595,18 @@ function runDateKeys(d){
     `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`].join(' ').toLowerCase();
 }
 const WD=['So','Mo','Di','Mi','Do','Fr','Sa'],p2=n=>String(n).padStart(2,'0');
-async function loadLog(){stt.list=(await runList()).sort((a,b)=>b.start-a.start);stt.loaded=true;drawLogList()}
+/* Einheiten ohne gültige Startzeit (zeigten 01.01.1970): Start aus Ende bzw. Speicherzeit (steckt in der ID) minus Dauer herleiten und reparieren */
+async function fixRunStarts(list){
+  for(const r of list){
+    if(r.start>1e12)continue;
+    const saved=r.end>1e12?r.end:parseInt(String(r.id).slice(0,8),36);
+    if(!(saved>1e12))continue;
+    r.start=saved-Math.round(r.elapsed||0)*1000;
+    const rec=await runGet(r.id,true);
+    if(rec)await runSave(r,rec);else await runPutSum(r);
+  }
+}
+async function loadLog(){const l=await runList();await fixRunStarts(l);stt.list=l.sort((a,b)=>b.start-a.start);stt.loaded=true;drawLogList()}
 async function renderLog(){
   await loadLog();
   if(Cloud.user&&!renderLog.syncing){renderLog.syncing=true;Cloud.sync().then(async c=>{renderLog.syncing=false;if(cur()==='stats'){if(c)await loadLog();else drawLogList()}})}   // Einheiten anderer Geräte nachladen
