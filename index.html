@@ -537,6 +537,11 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .pc{display:flex;gap:8px;margin-top:6px;align-items:center}
 .pc .fi{flex:1;width:auto;text-align:left;padding:0 12px}
 .ps{display:block;margin-top:4px;font-size:11.5px;color:var(--ink3)}
+.reg{position:fixed;inset:0;z-index:80;overflow:auto;background:var(--bgs);padding:calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 24px)}
+.reg h1{font-size:30px;font-weight:200;letter-spacing:.3px;margin:0 0 6px}
+.reg .glass{margin-top:16px}
+.btn:disabled{opacity:.45}
+.plog{font:11.5px ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--ink2);margin:8px 0 0}
 .prow.mod .fi{box-shadow:0 0 0 2px rgba(var(--a2r),.35)}
 </style>
 </head>
@@ -1699,7 +1704,7 @@ const route=[{view:'home',params:{}}];
 const cur=()=>route[route.length-1].view;
 const TABS=['home','library','stats','profile'];
 function render(){
-  const r=route[route.length-1];closePop();
+  const r=route[route.length-1];closePop();regCheck();
   $$('.page').forEach(p=>p.classList.toggle('active',p.id===r.view));
   const ti=TABS.indexOf(r.view),nav=$('#nav');
   nav.classList.toggle('show',ti>=0);
@@ -2983,7 +2988,7 @@ function setFtpParam(name,val){
   if(val===undefined||JSON.stringify(val)===JSON.stringify(p.start)){
     if(S.settings.ftpParams){delete S.settings.ftpParams[name];if(!Object.keys(S.settings.ftpParams).length)delete S.settings.ftpParams}
   }else{(S.settings.ftpParams||(S.settings.ftpParams={}))[name]=val}
-  save();
+  save();FtpCalc.request('param:'+name);
 }
 const fmtNum=x=>String(Math.round(x*1e6)/1e6);
 const fmtParam=v=>Array.isArray(v)?v.map(fmtNum).join('; '):fmtNum(v);
@@ -3041,6 +3046,87 @@ $('#pfile').addEventListener('change',async e=>{
     toast(ok.length+' Parameter geladen'+(bad?', '+bad+' übersprungen':''));
   }catch(err){toast('Keine gültige Parameterdatei')}
 });
+/* ───────── FTP-Modell V5, Schritt 1c: Neuberechnungs-Gerüst (Entwicklungsmodus) ───────── */
+/* Geht alle Aktivitäten nach Datum durch, führt die vier Rechenschritte (noch leer) pro Tag aus, speichert Zustand pro Tag + Logbuch lokal (kv 'ftp_state'). */
+const kvPut=async(k,v)=>{try{const d=await idbOpen();d.transaction('kv','readwrite').objectStore('kv').put(v,k)}catch(e){}};
+const kvGet=k=>new Promise(async res=>{try{const d=await idbOpen();const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)}catch(e){res(null)}});
+const FtpCalc={
+  running:false,again:false,reason:'',prog:null,last:null,timer:0,onUi:null,
+  /* Rechenfunktionen: kommen in Schritt 6; jetzt reichen sie den Zustand unverändert durch */
+  stages:[['diffusion','Diffusion'],['hr_method','HR-Methode'],['bounds','Schranken'],['result','Median und Status']].map(([id,title])=>({id,title,run:(st,ctx)=>({st,note:'noch nicht berechnet'})})),
+  ui(){this.onUi&&this.onUi()},
+  request(reason){if(!devMode())return;this.reason=reason;clearTimeout(this.timer);this.timer=setTimeout(()=>this.run(),600)},
+  async run(reason){
+    if(reason)this.reason=reason;
+    if(this.running){this.again=true;return}
+    this.running=true;
+    try{
+      do{
+        this.again=false;
+        const why=this.reason||'manuell',pc=Object.assign({},S.settings.ftpParams);
+        const runs=(await runList()).sort((a,b)=>a.start-b.start);
+        const byDay=new Map();
+        runs.forEach(r=>{const k=new Date(r.start).toLocaleDateString('sv-SE');if(!byDay.has(k))byDay.set(k,[]);byDay.get(k).push(r)});
+        const days=[...byDay.keys()],log=[],out=[];
+        const L=(day,step,input,result)=>{if(log.length<5000)log.push({t:Date.now(),day,step,input,result})};
+        L(null,'start',{reason:why,runs:runs.length,days:days.length},null);
+        let st={d:null},aborted=false;   // D_A kommt in Schritt 6
+        for(let i=0;i<days.length;i++){
+          this.prog={i,n:days.length,day:days[i]};this.ui();
+          const ctx={day:days[i],runs:byDay.get(days[i]),param:ftpParam};
+          for(const s of this.stages){const r=s.run(st,ctx);st=r.st;L(days[i],s.id,{runs:ctx.runs.length},r.note)}
+          out.push({day:days[i],run_ids:ctx.runs.map(r=>r.id),state:JSON.parse(JSON.stringify(st))});
+          await new Promise(r=>setTimeout(r,0));
+          if(this.again){aborted=true;break}   // neue Änderung während der Rechnung: von vorn mit den neuen Werten
+        }
+        if(aborted)continue;
+        L(null,'end',{days:days.length},'fertig');
+        this.last={built_at:Date.now(),reason:why,changed_params:pc,days:out,log};
+        await kvPut('ftp_state',this.last);
+      }while(this.again);
+    }finally{this.running=false;this.prog=null;this.ui()}
+  },
+  async protocol(){
+    const st=this.last||await kvGet('ftp_state');
+    if(!st){toast('Noch keine Neuberechnung');return}
+    const params={};FTP_PARAMS.forEach(p=>{params[p.name]=ftpParam(p.name)});
+    saveBlob(new Blob([JSON.stringify({app:'WattLink',type:'ftp_protocol',version:1,params,built_at:st.built_at,reason:st.reason,days:st.days,log:st.log},null,2)],{type:'application/json'}),'wattlink-ftp-protocol.json');
+    toast('Protokoll exportiert');
+  }
+};
+/* ───────── FTP-Modell V5, Schritt 2b: Pflichtabfrage beim Start ───────── */
+/* Vollbild, solange FTP, Quelle (gemessen/geschätzt), Geburtsdatum oder Geschlecht fehlen. Vorhandene Felder (ftp, birth, sex) werden wiederverwendet; neu ist nur ftpSource. */
+const birthOk=b=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(b||''))return false;const t=new Date(b).getTime();return isFinite(t)&&t<=Date.now()&&b>='1900-01-01'};
+const ftpOk=v=>isFinite(v)&&v>=50&&v<=500;
+const regMissing=()=>{const s=S.settings;return !ftpOk(s.ftp)||(s.ftpSource!=='measured'&&s.ftpSource!=='estimated')||!birthOk(s.birth)||(s.sex!=='m'&&s.sex!=='f')};
+let regEl=null;
+function regCheck(){
+  if(!regMissing()||cur()==='auth'){if(regEl){regEl.remove();regEl=null}return}
+  if(regEl)return;
+  const s=S.settings,d={ftp:ftpOk(s.ftp)?Math.round(s.ftp):'',src:s.ftpSource||'',birth:birthOk(s.birth)?s.birth:'',sex:s.sex||''};
+  const go1=h('button',{type:'button',class:'btn primary',disabled:true,onclick:()=>{
+    if(!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex))return;
+    s.ftp=Math.round(d.ftp);s.ftpSource=d.src;s.birth=d.birth;s.sex=d.sex;save();
+    regCheck();render();
+  }},'Weiter');
+  const chk=()=>{go1.disabled=!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex)};
+  const ftpIn=h('input',{type:'text',inputmode:'numeric',class:'fi',placeholder:'–',value:d.ftp,'aria-label':'FTP in Watt'});
+  ftpIn.addEventListener('input',()=>{d.ftp=parseFloat(ftpIn.value.replace(',','.'));chk()});
+  const bIn=h('input',{type:'date',class:'fi bdate',value:d.birth,max:new Date().toISOString().slice(0,10),min:'1900-01-01','aria-label':'Geburtsdatum'});
+  bIn.addEventListener('input',()=>{d.birth=bIn.value;chk()});
+  regEl=h('div',{class:'reg'},
+    h('h1',{},'Dein Profil'),
+    h('div',{class:'hint'},'Diese vier Angaben brauchst du einmal, bevor es losgeht.'),
+    h('div',{class:'glass pad'},
+      h('div',{class:'field'},h('div',{class:'fl'},'FTP (60 min)'),h('div',{class:'ctl'},ftpIn,h('span',{class:'u'},'W'))),
+      h('div',{class:'field'},h('div',{class:'fl'},'Die FTP ist'),segmented([['measured','Gemessen'],['estimated','Geschätzt']],d.src,k=>{d.src=k;chk()},'sm')),
+      h('div',{class:'field'},h('div',{class:'fl'},'Geburtsdatum'),h('div',{class:'ctl'},bIn)),
+      h('div',{class:'field'},h('div',{class:'fl'},'Geschlecht'),segmented([['m','Männlich'],['f','Weiblich']],d.sex,k=>{d.sex=k;chk()},'sm'))),
+    h('div',{class:'addrow'},go1),
+    Cloud.on&&h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>go('auth',{mode:'in'})},'Ich habe schon ein Konto')));
+  document.body.append(regEl);chk();
+}
+Cloud.listeners.add(regCheck);
 /* ───────── Einstellungen ───────── */
 V.setp={enter(p){
   const d=SETSEC[p.key];if(!d){go('profile');return}
@@ -3332,15 +3418,28 @@ function buildSettings(){
       h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>exportAll()},'Exportieren'),h('button',{class:'btn',onclick:()=>$('#bfile').click()},'Importieren'))]]);
   if(devMode()){
     ftpRows.length=0;
+    const prog=h('div',{class:'hint',style:'margin-top:0'}),plog=h('pre',{class:'plog'});
+    const paint=()=>{
+      const p=FtpCalc.prog,l=FtpCalc.last;
+      prog.textContent=FtpCalc.running?'Neuberechnung läuft'+(p?': Tag '+(p.i+1)+' von '+p.n+' ('+p.day+')':'…')
+        :l?'Zuletzt: '+new Date(l.built_at).toLocaleString('de-DE')+' · Grund: '+l.reason+' · '+l.days.length+' Tage, '+l.log.length+' Logzeilen'
+        :'Noch keine Neuberechnung. Sie startet nach jeder geänderten Einstellung.';
+      plog.textContent=l?l.log.slice(-10).map(x=>(x.day||'-')+' '+x.step+(x.result?': '+x.result:'')).join('\n'):'';
+    };
+    FtpCalc.onUi=paint;
     const gs=[];FTP_PARAMS.forEach(p=>{let g=gs.find(x=>x.t===p.g);if(!g)gs.push(g={t:p.g,n:[]});g.n.push(ftpParamRow(p))});
     sec('ftpparams','FTP-Modell: Parameter','sliders',[{n:[
       h('div',{class:'hint',style:'margin-top:0'},'Startwerte aus dem Konzept. Geänderte Werte bleiben gespeichert und sind farbig markiert. Listen mit Semikolon trennen.'),
       h('div',{class:'addrow'},
         h('button',{type:'button',class:'btn',onclick:async()=>{
           if(!await confirmDialog({title:'Alle Parameter zurücksetzen?',text:'Alle geänderten Werte gehen auf ihren Startwert zurück.',ok:'Zurücksetzen',danger:true}))return;
-          delete S.settings.ftpParams;save();ftpRows.forEach(f=>f());toast('Zurückgesetzt')}},'Alle zurücksetzen'),
+          delete S.settings.ftpParams;save();ftpRows.forEach(f=>f());FtpCalc.request('params_reset');toast('Zurückgesetzt')}},'Alle zurücksetzen'),
         h('button',{type:'button',class:'btn',onclick:exportFtpParams},'Export'),
-        h('button',{type:'button',class:'btn',onclick:()=>$('#pfile').click()},'Import'))]},...gs]);
+        h('button',{type:'button',class:'btn',onclick:()=>$('#pfile').click()},'Import'))]},
+      {t:'Neuberechnung',n:[prog,
+        h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.run('manuell')},'Jetzt neu berechnen'),h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.protocol()},'Protokoll (JSON)')),
+        plog]},...gs]);
+    paint();if(!FtpCalc.last)kvGet('ftp_state').then(v=>{if(v&&!FtpCalc.last){FtpCalc.last=v;paint()}});
   }
   const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftpparams']]]:[])];
   body.append(...profileHead());
