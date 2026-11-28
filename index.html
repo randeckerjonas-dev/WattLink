@@ -531,6 +531,13 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .rng::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,var(--a1),var(--a2));border:3px solid #fff}
 .dim{opacity:.4;pointer-events:none;transition:opacity .2s}
 .trow.indent{margin-left:14px;padding-left:12px;border-left:2px solid rgba(var(--n),.15)}
+.prow{padding:10px 0;border-top:1px solid rgba(var(--n),.1)}.prow:first-child{border-top:0}
+.pn{font-size:13.5px;font-family:ui-monospace,Menlo,monospace;word-break:break-all}
+.pn i{font-style:normal;color:var(--ink2);font-family:inherit;margin-left:6px;font-size:12px}
+.pc{display:flex;gap:8px;margin-top:6px;align-items:center}
+.pc .fi{flex:1;width:auto;text-align:left;padding:0 12px}
+.ps{display:block;margin-top:4px;font-size:11.5px;color:var(--ink3)}
+.prow.mod .fi{box-shadow:0 0 0 2px rgba(var(--a2r),.35)}
 </style>
 </head>
 <body>
@@ -706,6 +713,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 </div>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <input type="file" id="bfile" accept=".json,application/json" hidden>
+<input type="file" id="pfile" accept=".json,application/json" hidden>
 <input type="file" id="avfile" accept="image/*" hidden>
 <div id="toast" class="glass"></div>
 
@@ -791,7 +799,7 @@ const PATHS={
   cloudok:'<path d="M7.5 18.5a4.25 4.25 0 0 1-.55-8.46A6 6 0 0 1 18.1 9.3a4.6 4.6 0 0 1-.6 9.2z"/><path d="M9.6 13.6l1.8 1.8 3.2-3.6"/>',
   clouderr:'<path d="M7.5 18.5a4.25 4.25 0 0 1-.55-8.46A6 6 0 0 1 18.1 9.3a4.6 4.6 0 0 1-.6 9.2z"/><path d="M12 10.8v3.2M12 16.4v.01"/>',
   syncarr:'<path d="M20 11a8 8 0 0 0-14.3-3.6L4 9.5M4 4v5.5h5.5M4 13a8 8 0 0 0 14.3 3.6l1.7-2.1M20 20v-5.5h-5.5"/>',
-  body:'<circle cx="12" cy="4.2" r="2.4"/><path d="M8.5 8h7a3 3 0 0 1 3 3v5.5a1 1 0 0 1-2 0V21a1.75 1.75 0 0 1-3.5 0V16H11v5a1.75 1.75 0 0 1-3.5 0v-4.5a1 1 0 0 1-2 0V11a3 3 0 0 1 3-3zM7.5 11.5v5M16.5 11.5v5"/>',
+  body:'<circle cx="12" cy="3.2" r="2.4"/><path d="M9.5 7h5a3 3 0 0 1 3 3v5.5a1 1 0 0 1-2 0V21a1.25 1.25 0 0 1-2.5 0V14.5h-2V21a1.25 1.25 0 0 1-2.5 0v-5.5a1 1 0 0 1-2 0V10a3 3 0 0 1 3-3zM8.5 11.5v5M15.5 11.5v5"/>',
   zbolt:'<path d="M3.5 4.5v15"/><g transform="translate(4.5 0)"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></g>',
   zheart:'<path d="M3.5 4.5v15"/><g transform="translate(4 0)"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></g>',
   phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
@@ -810,7 +818,7 @@ const KEY='wattlink.v1';
 const IDLE_W=50;
 const C={warm:'#8ecbf5',cool:'#8fd9c8',rec:'#cdbfff',none:'#a49fc4'};
 let S=null;
-function defaults(){return{ftp:250,maxHr:190,sim:true,sound:true,cdBeep:true,theme:'violet',bgAnim:true,bgInt:50,dark:false}}
+function defaults(){return{ftp:250,maxHr:190,sim:true,sound:true,cdBeep:true,theme:'violet',bgAnim:true,bgInt:50,dark:false,devMode:false}}
 function newProgram(){return{id:uid(),name:'',category:S&&S.categories[0]&&S.categories[0].id,
   warmup:{mode:'auto',duration:600,blocks:[]},
   main:{type:'intervals',iv:{reps:5,onDur:240,onPct:110,offDur:240,offPct:50,lastRecovery:false,split:false,microOn:30,microOff:15,microOffPct:50},
@@ -1316,6 +1324,8 @@ window.addEventListener('offline',()=>Cloud.emit());
   $$('.tbc .ptitle:not(input),.tbc .psub,.tbc .pcat').forEach(el=>{ro&&ro.observe(el);mo.observe(el,{childList:true,characterData:true,subtree:true})});
 })();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Cloud.user){if(!Cloud.user.emailVerified)Cloud.reloadUser().catch(()=>{});Cloud.sync().then(c=>{if(c&&cur()==='stats')render()});if(Cloud.dirty)Cloud.flush()}});
+/* Development mode (FTP model V5, step 1a): every development view/download of the FTP model hangs on this switch */
+const devMode=()=>!!(S&&S.settings&&S.settings.devMode);
 const W=p=>Math.round(p/100*S.settings.ftp);
 /* Herzfrequenzzonen: 5 Zonen nach Coggan, bezogen auf die Schwellen-HF (LTHR); Z5 = Leistungszonen Z5–Z7 zusammen */
 const HRZ_NAMES=['Aktive Erholung','Ausdauer','Tempo','Schwelle','VO2max und höher'];
@@ -2914,6 +2924,123 @@ function buildEditProfile(){
   host.append(card('Passwort',op.root,np.root,pb));
 }
 
+/* ───────── FTP-Modell V5, Schritt 1b: Parametertabelle (Entwicklungsmodus) ───────── */
+/* Startwerte aus Abschnitt 10 des Konzepts. learned = wird bei Neuberechnung auf den Startwert zurückgesetzt, var = Länge frei. */
+const FTP_PARAMS=[];
+(function(){
+  const P=(g,name,start,unit,learned,varLen)=>FTP_PARAMS.push({g,name,start,unit:unit||'',learned:!!learned,var:!!varLen});
+  let g='Raster';
+  P(g,'grid_min_w',50,'W');P(g,'grid_max_w',500,'W');P(g,'grid_step_w',1,'W');
+  g='Registrierung';
+  P(g,'prior_sigma_measured_w',10,'W');P(g,'prior_sigma_estimated_w',50,'W');
+  P(g,'hr_max_male_a',208.609);P(g,'hr_max_male_b',0.716);P(g,'hr_max_female_a',209.273);P(g,'hr_max_female_b',0.804);
+  P(g,'lthr_hr_max_ratio',0.88);P(g,'lthr_sigma_formula_hr_max_bpm',11,'bpm');P(g,'lthr_sigma_manual_hr_max_bpm',7.5,'bpm');P(g,'lthr_sigma_manual_bpm',4,'bpm');
+  g='HR-Methode';
+  P(g,'hr_line_error_bpm',3,'bpm');P(g,'hr_shift_cap_pct',10,'% von eFTP_A');
+  P(g,'c_hr_start',1,'',true);P(g,'c_hr_min',0.5);P(g,'c_hr_max',1.5);P(g,'c_hr_rate',0.3);P(g,'c_hr_min_delta_pct',4,'%');
+  P(g,'lthr_cal_recalc_days',14,'Tage');
+  g='Diffusion';
+  P(g,'diffusion_pct_per_sqrt_week',1,'%');
+  g='Blöcke';
+  P(g,'block_deviation_pct',5,'%');P(g,'block_min_minutes',3,'min');P(g,'block_stats_start_s',60,'s');
+  g='Masken';
+  P(g,'stand_rpm_floor',65,'rpm');P(g,'stand_rpm_factor',0.8);P(g,'stand_after_s',30,'s');
+  P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',30,'s');
+  P(g,'mask_max_pct',30,'%');P(g,'hr_start_window_s',10,'s');P(g,'hr_start_max_gap_s',60,'s');
+  g='HR-Modell';
+  P(g,'tau_lag_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_drift_grid_min',[10,15,20,30,45,60],'min',false,true);
+  P(g,'drift_fit_min_block_min',20,'min');P(g,'drift_fit_min_span_min',15,'min');
+  P(g,'drift_default_bpm',0,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
+  P(g,'h_ss_se_max_bpm',4,'bpm');P(g,'quality_ref_min',6,'min');
+  P(g,'hr_store_range_pct',[40,120],'%');P(g,'hr_fit_range_pct',[55,100],'%');
+  g='Gerade';
+  P(g,'tau_weight_grid_days',[14,21,28,42,56,84],'Tage',false,true);
+  P(g,'line_min_blocks',15);P(g,'line_min_days',3,'Tage');P(g,'line_min_span_pct',25,'%');P(g,'line_age_factor',2);P(g,'line_slope_se_max_pct',30,'%');
+  g='Schranken';
+  P(g,'bound_durations_min',[3,4,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.14,0.08,0.04,0.02,0,0.04]);
+  P(g,'bound_g_lower_per_week',0.01);P(g,'bound_d_upper_extra',0.03);P(g,'bound_g_upper_per_week',0.015);P(g,'bound_max_age_weeks',26,'Wochen');
+  P(g,'mass_min_pct',5,'%');P(g,'widen_sigma_steps_w',[10,20,40],'W',false,true);P(g,'shift_step_w',1,'W');
+  g='Ergebnis';
+  P(g,'status_good_sigma_pct',4,'%');P(g,'status_caution_sigma_pct',8,'%');
+  g='Anker';
+  P(g,'ramp_factor',0.75);P(g,'ramp_sigma_pct',6,'%');
+  P(g,'test20_factor',0.95);P(g,'test20_sigma_left_pct',3,'%');P(g,'test20_sigma_right_pct',6,'%');
+  P(g,'beta_ramp_start',1,'',true);P(g,'prior_guard_sigmas',3);P(g,'beta_rate_good',0.5);P(g,'beta_rate_poor',0.2);
+  P(g,'r_violation_pct',3,'%');P(g,'r_violation_rate',0.5);P(g,'r_violation_max_age_weeks',8,'Wochen');P(g,'manual_anchor_default_sigma_pct',3,'%');
+  g='R(T)';
+  P(g,'r_start',[1.31,1.24,1.12,1.053,1,0.96],'T = 3, 4, 10, 20, 60, 90 min',true);
+  P(g,'r3_over_r4',1.31/1.24);P(g,'r_rate_test',0.5);P(g,'r_stable_sigma_pct',5,'%');P(g,'r_min_gap',0.01);
+  P(g,'pre_fatigue_rest10',1.02);P(g,'pre_fatigue_rest5',1.04);
+})();
+const FTP_PARAM_MAP={};FTP_PARAMS.forEach(p=>FTP_PARAM_MAP[p.name]=p);
+/* Aktueller Wert: gespeicherte Änderung (S.settings.ftpParams) sonst Startwert */
+function ftpParam(name){
+  const o=S.settings.ftpParams;
+  return o&&Object.prototype.hasOwnProperty.call(o,name)?o[name]:FTP_PARAM_MAP[name].start;
+}
+function setFtpParam(name,val){
+  const p=FTP_PARAM_MAP[name];
+  if(val===undefined||JSON.stringify(val)===JSON.stringify(p.start)){
+    if(S.settings.ftpParams){delete S.settings.ftpParams[name];if(!Object.keys(S.settings.ftpParams).length)delete S.settings.ftpParams}
+  }else{(S.settings.ftpParams||(S.settings.ftpParams={}))[name]=val}
+  save();
+}
+const fmtNum=x=>String(Math.round(x*1e6)/1e6);
+const fmtParam=v=>Array.isArray(v)?v.map(fmtNum).join('; '):fmtNum(v);
+/* Eingabe prüfen: Zahl bzw. Liste von Zahlen, sonst null */
+function parseParam(p,str){
+  const parts=String(str).replace(/,/g,'.').split(/[;\s]+/).filter(Boolean);
+  const nums=parts.map(Number);
+  if(!nums.length||nums.some(n=>!isFinite(n)))return null;
+  if(Array.isArray(p.start)){if(!p.var&&nums.length!==p.start.length)return null;return nums}
+  return nums.length===1?nums[0]:null;
+}
+const ftpRows=[];
+function ftpParamRow(p){
+  const inp=h('input',{class:'fi',type:'text',inputmode:'text',autocomplete:'off',spellcheck:'false','aria-label':p.name});
+  const mark=h('i',{},'');
+  const hint=h('span',{class:'ps'},'');
+  const row=h('div',{class:'prow'});
+  const show=()=>{
+    const v=ftpParam(p.name),mod=JSON.stringify(v)!==JSON.stringify(p.start);
+    inp.value=fmtParam(v);row.classList.toggle('mod',mod);
+    hint.textContent='Start: '+fmtParam(p.start)+(p.unit?' '+p.unit:'')+(p.learned?' · gelernt':'');
+    rst.style.visibility=mod?'visible':'hidden';
+  };
+  const rst=h('button',{type:'button',class:'mini-btn',html:I('cycle',18),'aria-label':'Auf Startwert zurücksetzen',onclick:()=>{setFtpParam(p.name,undefined);show()}});
+  inp.addEventListener('change',()=>{
+    const v=parseParam(p,inp.value);
+    if(v===null){toast('Ungültiger Wert');show();return}
+    setFtpParam(p.name,v);show();
+  });
+  mark.textContent=p.unit&&!Array.isArray(p.start)?p.unit:'';
+  row.append(h('div',{class:'pn'},p.name,mark),h('div',{class:'pc'},inp,rst),hint);
+  ftpRows.push(show);show();
+  return row;
+}
+function exportFtpParams(){
+  const params={};
+  FTP_PARAMS.forEach(p=>{params[p.name]=ftpParam(p.name)});
+  const blob=new Blob([JSON.stringify({app:'WattLink',type:'ftp_params',version:1,params},null,2)],{type:'application/json'});
+  saveBlob(blob,'wattlink-ftp-params.json');toast('Parameter exportiert');
+}
+$('#pfile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());
+    if(j.type!=='ftp_params'||!j.params||typeof j.params!=='object')throw 0;
+    const ok=[];let bad=0;
+    for(const [k,raw] of Object.entries(j.params)){
+      const p=FTP_PARAM_MAP[k];if(!p){bad++;continue}
+      const v=Array.isArray(raw)?raw:[raw];
+      if(!v.length||v.some(n=>typeof n!=='number'||!isFinite(n))||Array.isArray(p.start)!==Array.isArray(raw)||(Array.isArray(raw)&&!p.var&&raw.length!==p.start.length)){bad++;continue}
+      ok.push([k,raw]);
+    }
+    ok.forEach(([k,v])=>setFtpParam(k,v));
+    ftpRows.forEach(fn=>fn());
+    toast(ok.length+' Parameter geladen'+(bad?', '+bad+' übersprungen':''));
+  }catch(err){toast('Keine gültige Parameterdatei')}
+});
 /* ───────── Einstellungen ───────── */
 V.setp={enter(p){
   const d=SETSEC[p.key];if(!d){go('profile');return}
@@ -3198,11 +3325,24 @@ function buildSettings(){
   sec('ton','Ton und Vibration','speaker',[[mainSnd,cdRow,h('div',{class:'hint'},'Der Hauptschalter gilt für alle Signaltöne und die Vibration im Training. Die Countdown-Töne sind die drei kurzen Töne vor jedem Blockwechsel.')]]);
   sec('app','App','phone',[[
       toggleRow('Demo-Modus (simuliertes Gerät)',()=>S.settings.sim,v=>{S.settings.sim=v;save()}),
-      h('div',{class:'hint'},'Aus: Verbindung per Web Bluetooth zum ESP. Gilt ab dem nächsten Verbinden.')]]);
+      h('div',{class:'hint'},'Aus: Verbindung per Web Bluetooth zum ESP. Gilt ab dem nächsten Verbinden.'),
+      toggleRow('Entwicklungsmodus',devMode,v=>{S.settings.devMode=v;save();toast(v?'Entwicklungsmodus an':'Entwicklungsmodus aus')})]]);
   sec('musik','Musik','music',[spBox]);
   sec('sich','Sicherung','lock',[[h('div',{class:'hint',style:'margin-top:0'},'Speichert alle Programme, Kategorien, Einstellungen und das Logbuch als Datei im Download-Ordner.'),
       h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>exportAll()},'Exportieren'),h('button',{class:'btn',onclick:()=>$('#bfile').click()},'Importieren'))]]);
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']]];
+  if(devMode()){
+    ftpRows.length=0;
+    const gs=[];FTP_PARAMS.forEach(p=>{let g=gs.find(x=>x.t===p.g);if(!g)gs.push(g={t:p.g,n:[]});g.n.push(ftpParamRow(p))});
+    sec('ftpparams','FTP-Modell: Parameter','sliders',[{n:[
+      h('div',{class:'hint',style:'margin-top:0'},'Startwerte aus dem Konzept. Geänderte Werte bleiben gespeichert und sind farbig markiert. Listen mit Semikolon trennen.'),
+      h('div',{class:'addrow'},
+        h('button',{type:'button',class:'btn',onclick:async()=>{
+          if(!await confirmDialog({title:'Alle Parameter zurücksetzen?',text:'Alle geänderten Werte gehen auf ihren Startwert zurück.',ok:'Zurücksetzen',danger:true}))return;
+          delete S.settings.ftpParams;save();ftpRows.forEach(f=>f());toast('Zurückgesetzt')}},'Alle zurücksetzen'),
+        h('button',{type:'button',class:'btn',onclick:exportFtpParams},'Export'),
+        h('button',{type:'button',class:'btn',onclick:()=>$('#pfile').click()},'Import'))]},...gs]);
+  }
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftpparams']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
