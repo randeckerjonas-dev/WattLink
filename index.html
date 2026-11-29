@@ -1627,7 +1627,8 @@ const soon=()=>toast('Kommt bald');
    Protokoll-Platzhalter (Nordic UART Service, Textzeilen):
    Handy → ESP:  "SET <watt>\n"   Zielleistung setzen
                  "GET\n"          aktuelle Einstellung am Heimtrainer abfragen
-   ESP → Handy:  "DATA <watt> <rpm> <hf>\n"  (Messwerte, ~1 Hz)
+   ESP → Handy:  "DATA <watt> <rpm> <hf> <Nr>\n"  (Messwerte, ~1 Hz, Nr = laufende Nummer)
+   Handy → ESP:  "BF <Nr>\n"     fehlende Werte ab Nr nachliefern (ESP-Ringpuffer 180 s) -> ESP → Handy: "B <Nr> <watt> <rpm> <hf>\n" 
                  "SP <watt>\n"               (Antwort auf GET: am Trainer eingestellte Watt)       */
 const Device={
   state:'off',mode:null,power:null,rpm:null,hr:null,active:false,lastSent:null,listeners:new Set(),
@@ -1697,7 +1698,11 @@ const Device={
   },
   _line(l){
     const p=l.split(/\s+/);
-    if(p[0]==='DATA'){this.power=+p[1];this.rpm=+p[2];this.hr=+p[3];this.rxAt=performance.now();this.emit()}
+    if(p[0]==='DATA'){this.power=+p[1];this.rpm=+p[2];this.hr=+p[3];this.rxAt=performance.now();
+      /* laufende Nummer (neue Firmware): springt sie, fehlen Sekundenwerte -> beim ESP nachfordern (Ringpuffer 180 s) */
+      if(p.length>4){const q=+p[4];if(this._seq!=null&&q>this._seq+1&&q-this._seq<=3600)this._write(`BF ${this._seq+1}\n`);this._seq=q;this._seqAt=Date.now()}
+      this.emit()}
+    else if(p[0]==='B'&&this._seq!=null){const q=+p[1];if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
     else if(p[0]==='STAT'){this.trainerOk=p[1]==='1';this.strap=+p[2];this.strapName=p.slice(3).join(' ');this.emit()}
     else if(p[0]==='SP'&&this._spWait){const r=this._spWait;this._spWait=null;r(+p[1])}
   },
@@ -2618,6 +2623,17 @@ function recTick(){
     play.paused||!b?null:snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0]);
   if(play.rec.length%10===0)liveSave();
 }
+/* Nachgelieferter Sekundenwert vom ESP (Lücke durch Verbindungsverlust oder gedrosselten Browser): vorhandene Zeile ersetzen, sonst einfügen */
+function recBackfill(ms,w,c,h){
+  if(!play.running||!play.rec.length)return;
+  const R=play.rec,t=Math.round((ms-play.startedAt)/1000)-(play.recOff||0);
+  let i=R.length-1;while(i>=0&&R[i][0]>t)i--;
+  if(i<0)return;
+  const v=[Math.round(w),Math.round(c),h>0?Math.round(h):null];
+  if(R[i][0]===t){if(!R[i][6]){R[i][2]=v[0];R[i][3]=v[1];R[i][4]=v[2]}return}
+  const p=R[i];R.splice(i+1,0,[t,p[6]?p[1]:p[1]+(t-p[0]),v[0],v[1],v[2],p[5],p[6]]);
+}
+Device.onBack=recBackfill;
 function buildRun(status){
   const rows=play.rec,act=rows.filter(r=>!r[6]);
   const col=(i,minV)=>act.map(r=>r[i]).filter(v=>v!=null&&v>=minV);
@@ -2980,10 +2996,10 @@ const FTP_PARAMS=[];
   g='Diffusion';
   P(g,'diffusion_pct_per_sqrt_week',1,'%');
   g='Blöcke';
-  P(g,'block_deviation_pct',5,'%');P(g,'block_min_minutes',3,'min');P(g,'block_stats_start_s',60,'s');
+  P(g,'block_deviation_pct',5,'%');P(g,'block_hard_cap_pct',10,'%');P(g,'gap_tolerance_s',5,'s');P(g,'rpm_stats_start_s',10,'s');P(g,'hr_per_watt',0.25,'bpm/W');P(g,'tau_up_s',30,'s');P(g,'tau_down_s',60,'s');P(g,'settle_eps_bpm',3,'bpm');P(g,'cut_min_s',10,'s');P(g,'cut_max_s',180,'s');P(g,'block_min_minutes',3,'min');P(g,'block_stats_start_s',60,'s');
   g='Masken';
-  P(g,'stand_rpm_floor',65,'rpm');P(g,'stand_rpm_factor',0.8);P(g,'stand_after_s',30,'s');
-  P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',30,'s');
+  P(g,'stand_rpm_floor',65,'rpm');P(g,'stand_rpm_factor',0.8);P(g,'stand_min_s',5,'s');P(g,'stand_after_s',15,'s');
+  P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',10,'s');P(g,'drink_stand_gap_s',10,'s');
   P(g,'mask_max_pct',30,'%');P(g,'hr_start_window_s',10,'s');P(g,'hr_start_max_gap_s',60,'s');
   g='HR-Modell';
   P(g,'tau_lag_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_drift_grid_min',[10,15,20,30,45,60],'min',false,true);
@@ -3168,42 +3184,71 @@ Cloud.listeners.add(regCheck);
 const medianOf=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 function ftpBlocks(rows){
   const P=ftpParam,n=rows.length,T=rows.map(r=>r[0]),W=rows.map(r=>r[2]),C=rows.map(r=>r[3]),H=rows.map(r=>r[4]),PA=rows.map(r=>!!r[6]);
-  const mask=new Uint8Array(n),blk=new Array(n).fill(0),blocks=[],dev=P('block_deviation_pct')/100;
-  /* 1. Rohblöcke: nächste Sekunde bleibt im Block, solange alle Werte höchstens 5 % vom Block-Mittel abweichen; Pause, fehlende Leistung oder Lücke beenden den Block */
+  const mask=new Uint8Array(n),blk=new Array(n).fill(0),blocks=[],dev=P('block_deviation_pct')/100,cap=P('block_hard_cap_pct')/100,gapTol=P('gap_tolerance_s');
+  /* 1. Rohblöcke: bei konstanter Leistung bricht ein Block nie ab; nur bei einer Änderung gilt die Abweichungsregel. Pause, fehlende Leistung oder Lücke über gap_tolerance_s beenden den Block */
   for(let i=0;i<n;){
     if(PA[i]||W[i]==null||W[i]<=0){i++;continue}
-    let sum=0,mn=Infinity,mx=-Infinity,j=i;
+    let sum=0,j=i,why='Leistungsänderung über '+P('block_deviation_pct')+' %';const sv=[];
+    const med=()=>{const m=sv.length>>1;return sv.length%2?sv[m]:(sv[m-1]+sv[m])/2};
     for(;j<n;j++){
-      if(PA[j]||W[j]==null||W[j]<=0||(j>i&&T[j]-T[j-1]>2))break;
-      const mean=(sum+W[j])/(j-i+1),lo=Math.min(mn,W[j]),hi=Math.max(mx,W[j]);
-      if(hi-mean>dev*mean||mean-lo>dev*mean)break;
-      sum+=W[j];mn=lo;mx=hi;
+      if(PA[j]){why='Pause';break}
+      if(W[j]==null||W[j]<=0){why='keine Leistung';break}
+      if(j>i&&T[j]-T[j-1]>gapTol){why='Datenlücke';break}
+      if(j>i&&W[j]!==W[j-1]){
+        /* Änderung: nur zulässig, wenn die Abweichung vom Median höchstens 5 % beträgt oder nicht größer ist als die des Vorwerts; harte Grenze 10 % über alle Werte */
+        const m=med(),dn=Math.abs(W[j]-m),dp=Math.abs(W[j-1]-m);
+        if(dn>dev*m&&dn>dp)break;
+        let lo=0,hi=sv.length;while(lo<hi){const q=(lo+hi)>>1;if(sv[q]<W[j])lo=q+1;else hi=q}
+        sv.splice(lo,0,W[j]);const m2=med(),bad=sv[0]<m2*(1-cap)||sv[sv.length-1]>m2*(1+cap);
+        sv.splice(lo,1);if(bad)break;
+      }
+      let lo=0,hi=sv.length;while(lo<hi){const q=(lo+hi)>>1;if(sv[q]<W[j])lo=q+1;else hi=q}
+      sv.splice(lo,0,W[j]);sum+=W[j];
     }
-    blocks.push({s:i,e:j-1,t0:T[i],dur:T[j-1]-T[i]+1,p:Math.round(sum/(j-i))});
+    if(j>=n)why='Ende der Aktivität';
+    blocks.push({s:i,e:j-1,t0:T[i],dur:T[j-1]-T[i]+1,p:Math.round(sum/(j-i)),why});
     i=j;
   }
   const minS=P('block_min_minutes')*60;
+  /* Folge gleicher Sekunden (Lücke höchstens 2 s) finden: liefert [Start,Ende] der Folge ab x, solange ok(i) gilt */
+  const runEnd=(x,e,ok)=>{let y=x;while(y+1<=e&&ok(y+1)&&T[y+1]-T[y]<=gapTol)y++;return y};
   blocks.forEach((b,k)=>{
     b.nr=k+1;b.state='ok';b.reason='';b.cnt=[0,0,0];
     for(let x=b.s;x<=b.e;x++)blk[x]=b.nr;
     if(b.dur<minS){b.state='short';b.reason='kürzer als '+P('block_min_minutes')+' min';return}
-    /* 2. Statistik erst ab Sekunde 60 des Blocks */
-    const st=[];for(let x=b.s;x<=b.e;x++)if(T[x]-b.t0>=P('block_stats_start_s'))st.push(x);
-    const rp=st.map(x=>C[x]).filter(v=>v!=null),hs=st.map(x=>H[x]).filter(v=>v!=null&&v>0);
+    /* 2. Statistik: RPM-Median ab Sekunde rpm_stats_start_s; HR-Median, MAD und früheste Trinken-Maske erst nach der Einschwingzeit t = τ·ln(ΔHR/ε), ΔHR = hr_per_watt·|ΔP| (ΔP = Blockleistung − letzte Leistung davor; τ getrennt für hoch/runter; begrenzt auf cut_min_s..cut_max_s). Ohne Vorwert: block_stats_start_s. Das Modell nimmt weiter den ganzen Block */
+    const pv=b.s>0&&!PA[b.s-1]&&W[b.s-1]>0&&T[b.s]-T[b.s-1]<=gapTol?W[b.s-1]:null;
+    b.dP=pv==null?null:b.p-pv;b.cut=P('block_stats_start_s');
+    if(pv!=null){const dh=P('hr_per_watt')*Math.abs(b.dP),tau=b.dP>=0?P('tau_up_s'):P('tau_down_s'),eps=P('settle_eps_bpm');
+      b.cut=dh>eps?Math.min(P('cut_max_s'),Math.max(P('cut_min_s'),tau*Math.log(dh/eps))):P('cut_min_s')}
+    b.cut=Math.round(b.cut);
+    const stR=[],st=[];for(let x=b.s;x<=b.e;x++){const d=T[x]-b.t0;if(d>=P('rpm_stats_start_s'))stR.push(x);if(d>=b.cut)st.push(x)}
+    const rp=stR.map(x=>C[x]).filter(v=>v!=null),hs=st.map(x=>H[x]).filter(v=>v!=null&&v>0);
     b.medRpm=medianOf(rp);b.medHr=medianOf(hs);b.mad=b.medHr==null?null:medianOf(hs.map(v=>Math.abs(v-b.medHr)));
-    /* 3. Masken: Reinstehen (+30 s), Trinken (+30 s), fehlende HR */
     const set=(x,v)=>{if(!mask[x]){mask[x]=v;b.cnt[v-1]++}};
+    /* 3a. Reinstehen: RPM mindestens stand_min_s lang unter max(65, 0,8·Median); die Folge und stand_after_s danach maskiert */
     if(b.medRpm!=null){
-      const thr=Math.max(P('stand_rpm_floor'),P('stand_rpm_factor')*b.medRpm);let until=-1;
-      for(let x=b.s;x<=b.e;x++){if(C[x]!=null&&C[x]<thr){set(x,1);until=T[x]+P('stand_after_s')}else if(T[x]<=until)set(x,1)}
-    }
-    if(b.medHr!=null){
-      const thr=Math.max(P('drink_hr_threshold_bpm'),P('drink_mad_factor')*b.mad);
+      const thr=Math.max(P('stand_rpm_floor'),P('stand_rpm_factor')*b.medRpm),low=x=>C[x]!=null&&C[x]<thr;
       for(let x=b.s;x<=b.e;){
-        if(!(H[x]>0&&Math.abs(H[x]-b.medHr)>thr)){x++;continue}
-        let y=x;while(y+1<=b.e&&H[y+1]>0&&Math.abs(H[y+1]-b.medHr)>thr&&T[y+1]-T[y]<=2)y++;
-        const L=T[y]-T[x]+1;
-        if(L>P('drink_min_s')&&L<=P('drink_max_s')){for(let z=x;z<=b.e&&T[z]<=T[y]+P('drink_after_s');z++)set(z,2)}
+        if(!low(x)){x++;continue}
+        const y=runEnd(x,b.e,low);
+        if(T[y]-T[x]+1>=P('stand_min_s')){for(let z=x;z<=b.e&&T[z]<=T[y]+P('stand_after_s');z++)set(z,1)}
+        x=y+1;
+      }
+    }
+    /* 3b. Trinken: nur HR nach oben (HR − Median > max(5 bpm, 3·MAD)) über mehr als drink_min_s und höchstens drink_max_s; Maske + drink_after_s danach.
+          Liegt die Folge an einer Reinstehen-Maske (höchstens drink_stand_gap_s davor/danach), ist Reinstehen die Ursache: dann zählt sie zu Reinstehen, ohne Trinken-Maske */
+    if(b.medHr!=null){
+      const thr=Math.max(P('drink_hr_threshold_bpm'),P('drink_mad_factor')*b.mad),up=x=>H[x]>0&&H[x]-b.medHr>thr,gap=P('drink_stand_gap_s');
+      for(let x=b.s;x<=b.e;){
+        if(T[x]-b.t0<b.cut||!up(x)){x++;continue}
+        const y=runEnd(x,b.e,up),L=T[y]-T[x]+1;
+        if(L>P('drink_min_s')&&L<=P('drink_max_s')){
+          let nearStand=false;
+          for(let z=b.s;z<=b.e&&!nearStand;z++)if(mask[z]===1&&T[z]>=T[x]-gap&&T[z]<=T[y]+gap)nearStand=true;
+          if(nearStand)for(let z=x;z<=y;z++)set(z,1);
+          else for(let z=x;z<=b.e&&T[z]<=T[y]+P('drink_after_s');z++)set(z,2);
+        }
         x=y+1;
       }
     }
@@ -3217,37 +3262,41 @@ function ftpBlocks(rows){
   });
   return{blocks,mask,blk,T,W,C,H,PA};
 }
-const MASK_NAME=['','Reinstehen','Trinken','HR fehlt'],MASK_COL=['','#ffb02e','#4aa3ff','#9a96b8'];
+const MASK_NAME=['','Reinstehen','Trinken','HR fehlt'],MASK_RGB=['','255,176,46','74,163,255','154,150,184'];
+/* Die Hintergrundbalken zeichnet das Diagramm der Einheit (paintLd, ld.bands): Zeilenbereich a..b, Farbe, Beschriftung */
+function ftpBands(R,step,minS){
+  const out=[],n=R.T.length;
+  R.blocks.forEach(b=>{
+    const short=b.state==='short';
+    const rgb=step===1?(short?'154,150,184':'139,92,246'):short?'154,150,184':b.state==='ok'?'62,207,142':'255,92,122';
+    out.push({a:b.s,b:b.e,c:`rgba(${rgb},${step===1?(b.nr%2?.10:.20):(short?.08:.24)})`,lab:short&&step>1?'':String(b.nr)});
+  });
+  if(step>=3){let x=0;while(x<n){const v=R.mask[x];if(!v){x++;continue}let y=x;while(y+1<n&&R.mask[y+1]===v)y++;out.push({a:x,b:y,c:`rgba(${MASK_RGB[v]},.38)`});x=y+1}}
+  return out;
+}
 function ftpBlockCard(host,sm,rows){
   const R=ftpBlocks(rows),B=R.blocks,minS=ftpParam('block_min_minutes')*60,T=R.T,n=T.length;
   if(!n)return;
   let step=1;
-  const chart=h('div'),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'});
+  const tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'});
   const paint=()=>{
-    const W=600,Ht=200,t1=Math.max(1,T[n-1]-T[0]),X=t=>((t-T[0])/t1*W).toFixed(1);
-    const pmax=Math.max(50,...R.W.filter(v=>v!=null)),hmax=Math.max(60,...R.H.filter(v=>v>0));
-    const line=(a,mx,col)=>{let d='',pen=false;a.forEach((v,i)=>{if(v==null||!(v>0)){pen=false;return}d+=(pen?'L':'M')+X(T[i])+' '+(Ht-v/mx*(Ht-14)).toFixed(1);pen=true});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.2"/>`};
-    let g='';
-    if(step>=1)B.forEach(b=>{if(b.dur<minS)return;const c=step===1?'#8b5cf6':b.state==='ok'?'#3ecf8e':'#ff5c7a';g+=`<rect x="${X(b.t0)}" y="0" width="${Math.max(1,b.dur/t1*W).toFixed(1)}" height="${Ht}" fill="${c}" opacity="${step===1?.14:.22}"/>`});
-    if(step>=3){let x=0;while(x<n){const v=R.mask[x];if(!v){x++;continue}let y=x;while(y+1<n&&R.mask[y+1]===v)y++;g+=`<rect x="${X(T[x])}" y="${Ht-9}" width="${Math.max(1.2,(T[y]-T[x]+1)/t1*W).toFixed(1)}" height="9" fill="${MASK_COL[v]}"/>`;x=y+1}}
-    chart.innerHTML=`<svg viewBox="0 0 ${W} ${Ht}" style="width:100%;height:auto;display:block">${g}${line(R.W,pmax,'#8b5cf6')}${line(R.H,hmax,'#ef476f')}</svg>`;
-    const kept=B.filter(b=>b.dur>=minS);
+    ld.bands=ftpBands(R,step,minS);drawLd();
     const pad=(s,k)=>String(s).padEnd(k),mmss=s=>`${Math.floor(s/60)}:${p2(Math.round(s%60))}`;
-    tab.textContent=[`Rohblöcke: ${B.length}, davon ab ${ftpParam('block_min_minutes')} min: ${kept.length}`,
-      'Nr Start  Dauer  W    Status    RPM HR  MAD Maske% HRstart',
-      ...(step===1?kept:kept).map(b=>pad(b.nr,3)+pad(mmss(b.t0-T[0]),6)+pad(mmss(b.dur),7)+pad(b.p,5)+pad(b.state==='ok'?'ok':'verworfen',10)
-        +(b.medRpm==null?'':pad(Math.round(b.medRpm),4)+pad(b.medHr==null?'–':Math.round(b.medHr),4)+pad(b.mad==null?'–':b.mad.toFixed(1),4)+pad(Math.round((b.maskFrac||0)*100),7)+(b.hrStart==null?'–':Math.round(b.hrStart)))
-        +(step>=2&&b.reason?'  ← '+b.reason:'')),
+    const res=b=>b.state==='ok'?'ok':b.state==='short'?'zu kurz':'verworfen: '+b.reason;
+    tab.textContent=[`Rohblöcke: ${B.length}, davon ab ${ftpParam('block_min_minutes')} min: ${B.filter(b=>b.dur>=minS).length}, gültig: ${B.filter(b=>b.state==='ok').length}`,
+      'Nr Start  Dauer  W    Ende wegen            Ergebnis'+(step>=2?'                          RPM HR  MAD Maske% HRstart':''),
+      ...B.map(b=>pad(b.nr,3)+pad(mmss(b.t0-T[0]),6)+pad(mmss(b.dur),7)+pad(b.p,5)+pad(b.why,22)+(step>=2?pad(res(b),28)
+        +(b.medRpm==null?'':pad(Math.round(b.medRpm),4)+pad(b.medHr==null?'–':Math.round(b.medHr),4)+pad(b.mad==null?'–':b.mad.toFixed(1),4)+pad(Math.round((b.maskFrac||0)*100),7)+(b.hrStart==null?'–':Math.round(b.hrStart))):res(b))),
       ...(step>=3?['','Maske in s (Reinstehen / Trinken / HR fehlt): '+[1,2,3].map(v=>R.mask.reduce((a,m)=>a+(m===v),0)).join(' / ')]:[])].join('\n');
   };
   const csv=(name,head,lines)=>{saveBlob(new Blob([head+'\n'+lines.join('\n')+'\n'],{type:'text/csv'}),name);toast('CSV exportiert')};
   const base='wattlink-'+new Date(sm.start).toISOString().slice(0,10);
   host.append(h('div',{class:'sub'},'FTP-Modell: Blöcke und Masken'),h('div',{class:'glass pad'},
     segmented([[1,'1 Rohblöcke'],[2,'2 Verworfen'],[3,'3 Masken']],1,k=>{step=+k;paint()},'sm'),
-    h('div',{class:'hint'},'Lila Linie: Watt, rote Linie: Herzfrequenz. Balken unten: Masken (orange Reinstehen, blau Trinken, grau HR fehlt).'),chart,tab,
+    h('div',{class:'hint'},'Die Balken erscheinen im Diagramm oben (Vollbild geht auch). 1: alle Rohblöcke mit Nummer, abwechselnd getönt. 2: grün gültig, rot verworfen, grau zu kurz. 3: dazu Masken über die ganze Höhe (orange Reinstehen, blau Trinken, grau HR fehlt).'),tab,
     h('div',{class:'addrow'},
       h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-seconds.csv','t_s,power_w,rpm,hr_bpm,paused,block,mask',T.map((t,i)=>[t,R.W[i]??'',R.C[i]??'',R.H[i]??'',R.PA[i]?1:0,R.blk[i],R.mask[i]].join(',')))},'Sekunden (CSV)'),
-      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-blocks.csv','block,start_s,duration_s,power_w,state,reason,median_rpm,median_hr,mad_hr,masked_pct,masked_stand_s,masked_drink_s,masked_missing_s,hr_start',B.map(b=>[b.nr,b.t0-T[0],b.dur,b.p,b.state,'"'+b.reason+'"',b.medRpm??'',b.medHr??'',b.mad??'',b.maskFrac==null?'':(b.maskFrac*100).toFixed(1),b.cnt[0],b.cnt[1],b.cnt[2],b.hrStart==null?'':b.hrStart.toFixed(1)].join(',')))},'Blöcke (CSV)'))));
+      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-blocks.csv','block,start_s,duration_s,power_w,ended_by,state,reason,median_rpm,median_hr,mad_hr,masked_pct,masked_stand_s,masked_drink_s,masked_missing_s,hr_start,delta_power_w,hr_stats_start_s',B.map(b=>[b.nr,b.t0-T[0],b.dur,b.p,'"'+b.why+'"',b.state,'"'+b.reason+'"',b.medRpm??'',b.medHr??'',b.mad??'',b.maskFrac==null?'':(b.maskFrac*100).toFixed(1),b.cnt[0],b.cnt[1],b.cnt[2],b.hrStart==null?'':b.hrStart.toFixed(1),b.dP==null?'':Math.round(b.dP),b.cut].join(',')))},'Blöcke (CSV)'))));
   paint();
 }
 /* ───────── Einstellungen ───────── */
@@ -3843,7 +3892,7 @@ function testCard(sm,R,rec){
   paint();card.append(btn);return card;
 }
 async function openRun(id){
-  const host=$('#logd-body');host.replaceChildren();ld.cur=null;ld.id=id;
+  const host=$('#logd-body');host.replaceChildren();ld.cur=null;ld.id=id;ld.bands=null;
   const sm=(await runList()).find(r=>r.id===id);
   if(!sm){toast('Einheit nicht gefunden');history.back();return}
   const d=new Date(sm.start);
@@ -3904,6 +3953,7 @@ async function openRun(id){
         h('button',{type:'button',class:'iconbtn glass','aria-label':'Vollbild',html:I('expand',20),onclick:openFs}))));
     attachLd(ld.T);
     requestAnimationFrame(drawLd);
+    if(devMode())ftpBlockCard(host,sm,A.rows);
     const zcard=(title,cols,secs)=>{
       const tot=secs.reduce((a,b)=>a+b,0)||1,mx=Math.max(...secs,1);
       return[h('div',{class:'sub'},title),h('div',{class:'glass pad'},...secs.map((s,i)=>h('div',{class:'zd'},h('b',{},`Z${i+1}`),
@@ -3912,7 +3962,6 @@ async function openRun(id){
     host.append(...zcard('Leistungszonen',PWZ_COL,A.pz));
     if(A.hasHr)host.append(...zcard('Herzfrequenzzonen',HRZ_COL,A.hz));
     if(A.avgW!=null)bestCard(host,sm,A);
-    if(devMode()&&A.rows.length)ftpBlockCard(host,sm,A.rows);
     /* Auswertung je Block (Programmzeit e liegt im Block) */
     const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
     const items=((rec&&rec.blocks)||[]).map(b=>{
@@ -4033,6 +4082,12 @@ function paintLd(T){
   const pick=a=>{const n0=a.length;if(n0<=m)return a;const o=new Array(m);for(let j=0;j<m;j++)o[j]=a[Math.min(n0-1,Math.floor((j+.5)*n0/m))];return o};   // Wert aus der Mitte des Intervalls statt Mittelwert -> Sprünge bleiben scharf
   const P=reduceArr(s.p,m,true);g.fillStyle=`rgba(${TC.n},.16)`;
   for(let j=0;j<len;j++)if(P[j]){const x0=X(j,len),x1=X(j+1,len);g.fillRect(x0,Tp,Math.max(1,x1-x0),ph)}
+  if(ld.bands){   // FTP-Modell (Entwicklungsmodus): Blöcke und Masken als Hintergrund über die volle Höhe
+    const xr=i=>L+i/Math.max(1,n-1)*pw;g.font='9px Outfit,Roboto,sans-serif';g.textAlign='center';
+    ld.bands.forEach(bd=>{const x0=xr(bd.a),x1=xr(bd.b+1);g.fillStyle=bd.c;g.fillRect(x0,Tp,Math.max(1,x1-x0),ph);
+      if(bd.lab&&x1-x0>13){g.fillStyle=TC.ink3;g.fillText(bd.lab,(x0+x1)/2,Tp+7)}});
+    g.font='10.5px Outfit,Roboto,sans-serif';
+  }
   if(sh.plan){const G=pick(s.g);g.fillStyle=`rgba(${TC.n},.15)`;
     for(let j=0;j<len;){if(G[j]==null){j++;continue}let k=j;while(k<len&&G[k]!=null)k++;
       /* Treppenform mit zusammengefassten Sprüngen (eine durchgehende senkrechte Linie) */
