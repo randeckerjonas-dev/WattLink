@@ -3163,6 +3163,93 @@ function regCheck(){
   document.body.append(regEl);chk();
 }
 Cloud.listeners.add(regCheck);
+/* ───────── FTP-Modell V5, Schritt 3a: Blöcke und Masken pro Aktivität (Entwicklungsmodus) ───────── */
+/* Zeilen: [t, Programmzeit, Watt, rpm, HR, Soll, Pause]. Maske je Sekunde: 0 frei, 1 Reinstehen, 2 Trinken, 3 fehlende HR. MAD = Median der Abweichungen vom Median (ohne Skalierung). */
+const medianOf=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function ftpBlocks(rows){
+  const P=ftpParam,n=rows.length,T=rows.map(r=>r[0]),W=rows.map(r=>r[2]),C=rows.map(r=>r[3]),H=rows.map(r=>r[4]),PA=rows.map(r=>!!r[6]);
+  const mask=new Uint8Array(n),blk=new Array(n).fill(0),blocks=[],dev=P('block_deviation_pct')/100;
+  /* 1. Rohblöcke: nächste Sekunde bleibt im Block, solange alle Werte höchstens 5 % vom Block-Mittel abweichen; Pause, fehlende Leistung oder Lücke beenden den Block */
+  for(let i=0;i<n;){
+    if(PA[i]||W[i]==null||W[i]<=0){i++;continue}
+    let sum=0,mn=Infinity,mx=-Infinity,j=i;
+    for(;j<n;j++){
+      if(PA[j]||W[j]==null||W[j]<=0||(j>i&&T[j]-T[j-1]>2))break;
+      const mean=(sum+W[j])/(j-i+1),lo=Math.min(mn,W[j]),hi=Math.max(mx,W[j]);
+      if(hi-mean>dev*mean||mean-lo>dev*mean)break;
+      sum+=W[j];mn=lo;mx=hi;
+    }
+    blocks.push({s:i,e:j-1,t0:T[i],dur:T[j-1]-T[i]+1,p:Math.round(sum/(j-i))});
+    i=j;
+  }
+  const minS=P('block_min_minutes')*60;
+  blocks.forEach((b,k)=>{
+    b.nr=k+1;b.state='ok';b.reason='';b.cnt=[0,0,0];
+    for(let x=b.s;x<=b.e;x++)blk[x]=b.nr;
+    if(b.dur<minS){b.state='short';b.reason='kürzer als '+P('block_min_minutes')+' min';return}
+    /* 2. Statistik erst ab Sekunde 60 des Blocks */
+    const st=[];for(let x=b.s;x<=b.e;x++)if(T[x]-b.t0>=P('block_stats_start_s'))st.push(x);
+    const rp=st.map(x=>C[x]).filter(v=>v!=null),hs=st.map(x=>H[x]).filter(v=>v!=null&&v>0);
+    b.medRpm=medianOf(rp);b.medHr=medianOf(hs);b.mad=b.medHr==null?null:medianOf(hs.map(v=>Math.abs(v-b.medHr)));
+    /* 3. Masken: Reinstehen (+30 s), Trinken (+30 s), fehlende HR */
+    const set=(x,v)=>{if(!mask[x]){mask[x]=v;b.cnt[v-1]++}};
+    if(b.medRpm!=null){
+      const thr=Math.max(P('stand_rpm_floor'),P('stand_rpm_factor')*b.medRpm);let until=-1;
+      for(let x=b.s;x<=b.e;x++){if(C[x]!=null&&C[x]<thr){set(x,1);until=T[x]+P('stand_after_s')}else if(T[x]<=until)set(x,1)}
+    }
+    if(b.medHr!=null){
+      const thr=Math.max(P('drink_hr_threshold_bpm'),P('drink_mad_factor')*b.mad);
+      for(let x=b.s;x<=b.e;){
+        if(!(H[x]>0&&Math.abs(H[x]-b.medHr)>thr)){x++;continue}
+        let y=x;while(y+1<=b.e&&H[y+1]>0&&Math.abs(H[y+1]-b.medHr)>thr&&T[y+1]-T[y]<=2)y++;
+        const L=T[y]-T[x]+1;
+        if(L>P('drink_min_s')&&L<=P('drink_max_s')){for(let z=x;z<=b.e&&T[z]<=T[y]+P('drink_after_s');z++)set(z,2)}
+        x=y+1;
+      }
+    }
+    for(let x=b.s;x<=b.e;x++)if(!(H[x]>0))set(x,3);
+    const cnt=b.e-b.s+1;b.maskFrac=(b.cnt[0]+b.cnt[1]+b.cnt[2])/cnt;
+    if(b.maskFrac>P('mask_max_pct')/100){b.state='dropped';b.reason='mehr als '+P('mask_max_pct')+' % maskiert';return}
+    /* 4. HR_start: Mittel der letzten 10 unmaskierten HR-Sekunden vor dem Blockanfang; fehlt sie länger als 60 s, entfällt der Block */
+    const got=[];for(let x=b.s-1;x>=0&&got.length<P('hr_start_window_s');x--)if(H[x]>0&&!mask[x])got.push(x);
+    if(!got.length||T[b.s]-T[got[0]]>P('hr_start_max_gap_s')){b.state='dropped';b.reason='HR_start fehlt (über '+P('hr_start_max_gap_s')+' s)';return}
+    b.hrStart=got.reduce((a,x)=>a+H[x],0)/got.length;
+  });
+  return{blocks,mask,blk,T,W,C,H,PA};
+}
+const MASK_NAME=['','Reinstehen','Trinken','HR fehlt'],MASK_COL=['','#ffb02e','#4aa3ff','#9a96b8'];
+function ftpBlockCard(host,sm,rows){
+  const R=ftpBlocks(rows),B=R.blocks,minS=ftpParam('block_min_minutes')*60,T=R.T,n=T.length;
+  if(!n)return;
+  let step=1;
+  const chart=h('div'),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'});
+  const paint=()=>{
+    const W=600,Ht=200,t1=Math.max(1,T[n-1]-T[0]),X=t=>((t-T[0])/t1*W).toFixed(1);
+    const pmax=Math.max(50,...R.W.filter(v=>v!=null)),hmax=Math.max(60,...R.H.filter(v=>v>0));
+    const line=(a,mx,col)=>{let d='',pen=false;a.forEach((v,i)=>{if(v==null||!(v>0)){pen=false;return}d+=(pen?'L':'M')+X(T[i])+' '+(Ht-v/mx*(Ht-14)).toFixed(1);pen=true});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.2"/>`};
+    let g='';
+    if(step>=1)B.forEach(b=>{if(b.dur<minS)return;const c=step===1?'#8b5cf6':b.state==='ok'?'#3ecf8e':'#ff5c7a';g+=`<rect x="${X(b.t0)}" y="0" width="${Math.max(1,b.dur/t1*W).toFixed(1)}" height="${Ht}" fill="${c}" opacity="${step===1?.14:.22}"/>`});
+    if(step>=3){let x=0;while(x<n){const v=R.mask[x];if(!v){x++;continue}let y=x;while(y+1<n&&R.mask[y+1]===v)y++;g+=`<rect x="${X(T[x])}" y="${Ht-9}" width="${Math.max(1.2,(T[y]-T[x]+1)/t1*W).toFixed(1)}" height="9" fill="${MASK_COL[v]}"/>`;x=y+1}}
+    chart.innerHTML=`<svg viewBox="0 0 ${W} ${Ht}" style="width:100%;height:auto;display:block">${g}${line(R.W,pmax,'#8b5cf6')}${line(R.H,hmax,'#ef476f')}</svg>`;
+    const kept=B.filter(b=>b.dur>=minS);
+    const pad=(s,k)=>String(s).padEnd(k),mmss=s=>`${Math.floor(s/60)}:${p2(Math.round(s%60))}`;
+    tab.textContent=[`Rohblöcke: ${B.length}, davon ab ${ftpParam('block_min_minutes')} min: ${kept.length}`,
+      'Nr Start  Dauer  W    Status    RPM HR  MAD Maske% HRstart',
+      ...(step===1?kept:kept).map(b=>pad(b.nr,3)+pad(mmss(b.t0-T[0]),6)+pad(mmss(b.dur),7)+pad(b.p,5)+pad(b.state==='ok'?'ok':'verworfen',10)
+        +(b.medRpm==null?'':pad(Math.round(b.medRpm),4)+pad(b.medHr==null?'–':Math.round(b.medHr),4)+pad(b.mad==null?'–':b.mad.toFixed(1),4)+pad(Math.round((b.maskFrac||0)*100),7)+(b.hrStart==null?'–':Math.round(b.hrStart)))
+        +(step>=2&&b.reason?'  ← '+b.reason:'')),
+      ...(step>=3?['','Maske in s (Reinstehen / Trinken / HR fehlt): '+[1,2,3].map(v=>R.mask.reduce((a,m)=>a+(m===v),0)).join(' / ')]:[])].join('\n');
+  };
+  const csv=(name,head,lines)=>{saveBlob(new Blob([head+'\n'+lines.join('\n')+'\n'],{type:'text/csv'}),name);toast('CSV exportiert')};
+  const base='wattlink-'+new Date(sm.start).toISOString().slice(0,10);
+  host.append(h('div',{class:'sub'},'FTP-Modell: Blöcke und Masken'),h('div',{class:'glass pad'},
+    segmented([[1,'1 Rohblöcke'],[2,'2 Verworfen'],[3,'3 Masken']],1,k=>{step=+k;paint()},'sm'),
+    h('div',{class:'hint'},'Lila Linie: Watt, rote Linie: Herzfrequenz. Balken unten: Masken (orange Reinstehen, blau Trinken, grau HR fehlt).'),chart,tab,
+    h('div',{class:'addrow'},
+      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-seconds.csv','t_s,power_w,rpm,hr_bpm,paused,block,mask',T.map((t,i)=>[t,R.W[i]??'',R.C[i]??'',R.H[i]??'',R.PA[i]?1:0,R.blk[i],R.mask[i]].join(',')))},'Sekunden (CSV)'),
+      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-blocks.csv','block,start_s,duration_s,power_w,state,reason,median_rpm,median_hr,mad_hr,masked_pct,masked_stand_s,masked_drink_s,masked_missing_s,hr_start',B.map(b=>[b.nr,b.t0-T[0],b.dur,b.p,b.state,'"'+b.reason+'"',b.medRpm??'',b.medHr??'',b.mad??'',b.maskFrac==null?'':(b.maskFrac*100).toFixed(1),b.cnt[0],b.cnt[1],b.cnt[2],b.hrStart==null?'':b.hrStart.toFixed(1)].join(',')))},'Blöcke (CSV)'))));
+  paint();
+}
 /* ───────── Einstellungen ───────── */
 V.setp={enter(p){
   const d=SETSEC[p.key];if(!d){go('profile');return}
@@ -3825,6 +3912,7 @@ async function openRun(id){
     host.append(...zcard('Leistungszonen',PWZ_COL,A.pz));
     if(A.hasHr)host.append(...zcard('Herzfrequenzzonen',HRZ_COL,A.hz));
     if(A.avgW!=null)bestCard(host,sm,A);
+    if(devMode()&&A.rows.length)ftpBlockCard(host,sm,A.rows);
     /* Auswertung je Block (Programmzeit e liegt im Block) */
     const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
     const items=((rec&&rec.blocks)||[]).map(b=>{
@@ -4122,7 +4210,7 @@ $('#bfile').addEventListener('change',async e=>{
   }catch(err){toast('Keine gültige Sicherung')}
 });
 refreshHrMax();
-window.WattLink={Device,compile,get state(){return S}};
+window.WattLink={Device,compile,ftpBlocks,get state(){return S}};
 })();
 </script>
 </body>
