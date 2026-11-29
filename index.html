@@ -3262,6 +3262,46 @@ function ftpBlocks(rows){
   });
   return{blocks,mask,blk,T,W,C,H,PA};
 }
+/* ───────── FTP-Modell V5, Schritt 3b: Modellanpassung pro Aktivität (Entwicklungsmodus) ─────────
+   HR(t) = H_ss + δ·g(t) + (HR_start − H_ss − δ·g(t0))·e^(−(t−t0)/τ_lag), g(t) = 1 − e^(−t_act/τ_d).
+   Umgestellt: HR − HR_start·E = H_ss·(1−E) + δ·(g(t) − g(t0)·E) mit E = e^(−(t−t0)/τ_lag): linear in H_ss (je Block) und δ.
+   Je Gitterpunkt (τ_lag, τ_d) kleinste Quadrate über alle unmaskierten Sekunden aller gültigen Blöcke; kleinste Fehlerquadratsumme gewinnt. */
+function ftpFit(R){
+  const P=ftpParam,{blocks,mask,T,H}=R,n=T.length,t00=T[0];
+  const ok=blocks.filter(b=>b.state==='ok'&&b.hrStart!=null);
+  const out={blocks:ok,grid:[],best:null,drift:false,curve:new Array(n).fill(null)};
+  R.fit=out;
+  if(!ok.length)return out;
+  const D=ok.map(b=>{const dt=[],ta=[],hr=[];for(let x=b.s;x<=b.e;x++)if(!mask[x]&&H[x]>0){dt.push(T[x]-b.t0);ta.push(T[x]-t00);hr.push(H[x])}
+    return{b,dt,ta,hr,ta0:b.t0-t00}});
+  const used=ok.reduce((a,b)=>a+b.dur,0),span=T[ok[ok.length-1].e]-ok[0].t0;
+  out.drift=used>=P('drift_fit_min_block_min')*60&&span>=P('drift_fit_min_span_min')*60;
+  const tdList=out.drift?P('tau_drift_grid_min'):[P('drift_default_tau_min')],d0=out.drift?null:P('drift_default_bpm');
+  const evalAt=(tl,td)=>{
+    const g=t=>1-Math.exp(-t/(td*60));let Sd=0,Sn=0;
+    const bs=D.map(o=>{let Saa=0,Say=0,Sac=0,Scc=0,Scy=0,Syy=0;const g0=g(o.ta0);
+      for(let i=0;i<o.dt.length;i++){const E=Math.exp(-o.dt[i]/tl),a=1-E,y=o.hr[i]-o.b.hrStart*E,c=g(o.ta[i])-g0*E;
+        Saa+=a*a;Say+=a*y;Sac+=a*c;Scc+=c*c;Scy+=c*y;Syy+=y*y}
+      Sd+=Scc-Sac*Sac/Saa;Sn+=Scy-Say*Sac/Saa;return{Saa,Say,Sac,Scc,Scy,Syy,N:o.dt.length}});
+    const delta=out.drift?(Sd>1e-9?Sn/Sd:0):d0;let sse=0;
+    bs.forEach(q=>{q.H=(q.Say-delta*q.Sac)/q.Saa;
+      q.sse=Math.max(0,q.Syy-2*q.H*q.Say-2*delta*q.Scy+q.H*q.H*q.Saa+2*q.H*delta*q.Sac+delta*delta*q.Scc);sse+=q.sse});
+    return{tl,td,delta,sse,bs};
+  };
+  let best=null;
+  P('tau_lag_grid_s').forEach(tl=>tdList.forEach(td=>{const r=evalAt(tl,td);out.grid.push({tl,td,sse:r.sse,delta:r.delta});if(!best||r.sse<best.sse-1e-12)best=r}));
+  const N=best.bs.reduce((a,q)=>a+q.N,0),dof=Math.max(1,N-ok.length-(out.drift?1:0)),sigma=Math.sqrt(best.sse/dof);
+  out.best={tauLag:best.tl,tauDrift:best.td,delta:best.delta,sse:best.sse,sigma,n:N};
+  const g=t=>1-Math.exp(-t/(best.td*60));
+  ok.forEach((b,k)=>{
+    const q=best.bs[k];b.hss=q.H;b.se=sigma/Math.sqrt(q.Saa);b.nFit=q.N;
+    b.q=Math.min(1,q.N/60/P('quality_ref_min'))*(1-b.maskFrac);
+    if(b.se>P('h_ss_se_max_bpm')){b.state='dropped';b.reason='SE über '+P('h_ss_se_max_bpm')+' bpm'}
+    const g0=g(b.t0-t00);
+    for(let x=b.s;x<=b.e;x++)out.curve[x]=q.H+best.delta*g(T[x]-t00)+(b.hrStart-q.H-best.delta*g0)*Math.exp(-(T[x]-b.t0)/best.tl);
+  });
+  return out;
+}
 const MASK_NAME=['','Reinstehen','Trinken','HR fehlt'],MASK_RGB=['','255,176,46','74,163,255','154,150,184'];
 /* Die Hintergrundbalken zeichnet das Diagramm der Einheit (paintLd, ld.bands): Zeilenbereich a..b, Farbe, Beschriftung */
 function ftpBands(R,step,minS){
@@ -3277,26 +3317,39 @@ function ftpBands(R,step,minS){
 function ftpBlockCard(host,sm,rows){
   const R=ftpBlocks(rows),B=R.blocks,minS=ftpParam('block_min_minutes')*60,T=R.T,n=T.length;
   if(!n)return;
+  const F=ftpFit(R);
   let step=1;
   const tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'});
+  /* Schritt 4: Taus der Aktivität, Gitter der Fehlerquadratsummen (* = Sieger) und Blockwerte */
+  const modelText=()=>{
+    const pad=(v,k)=>String(v).padEnd(k),b=F.best;if(!b)return['','Modell: kein gültiger Block mit HR_start'];
+    const tls=[...new Set(F.grid.map(g=>g.tl))],tds=[...new Set(F.grid.map(g=>g.td))];
+    return['',`Modell: τ_lag ${b.tauLag} s, τ_d ${b.tauDrift} min, δ ${b.delta.toFixed(2)} bpm (${F.drift?'angepasst':'Standardwert, zu wenig Daten für die Drift'}), Restfehler ${b.sigma.toFixed(2)} bpm, ${b.n} Sekunden`,
+      '','Fehlerquadratsumme (Zeilen τ_lag in s, Spalten τ_d in min)',pad('',6)+tds.map(t=>pad(t,10)).join(''),
+      ...tls.map(tl=>pad(tl,6)+tds.map(td=>{const g=F.grid.find(x=>x.tl===tl&&x.td===td);return pad(Math.round(g.sse)+(tl===b.tauLag&&td===b.tauDrift?'*':''),10)}).join('')),
+      '','Nr   W    H_ss  SE   q    Ergebnis',
+      ...F.blocks.map(k=>pad(k.nr,5)+pad(k.p,5)+pad(k.hss.toFixed(1),6)+pad(k.se.toFixed(2),5)+pad(k.q.toFixed(2),5)+(k.state==='ok'?'ok':k.reason))];
+  };
   const paint=()=>{
-    ld.bands=ftpBands(R,step,minS);drawLd();
+    ld.bands=ftpBands(R,step,minS);ld.model=step>=4?F.curve:null;drawLd();
     const pad=(s,k)=>String(s).padEnd(k),mmss=s=>`${Math.floor(s/60)}:${p2(Math.round(s%60))}`;
     const res=b=>b.state==='ok'?'ok':b.state==='short'?'zu kurz':'verworfen: '+b.reason;
     tab.textContent=[`Rohblöcke: ${B.length}, davon ab ${ftpParam('block_min_minutes')} min: ${B.filter(b=>b.dur>=minS).length}, gültig: ${B.filter(b=>b.state==='ok').length}`,
       'Nr Start  Dauer  W    Ende wegen            Ergebnis'+(step>=2?'                          RPM HR  MAD Maske% HRstart':''),
       ...B.map(b=>pad(b.nr,3)+pad(mmss(b.t0-T[0]),6)+pad(mmss(b.dur),7)+pad(b.p,5)+pad(b.why,22)+(step>=2?pad(res(b),28)
         +(b.medRpm==null?'':pad(Math.round(b.medRpm),4)+pad(b.medHr==null?'–':Math.round(b.medHr),4)+pad(b.mad==null?'–':b.mad.toFixed(1),4)+pad(Math.round((b.maskFrac||0)*100),7)+(b.hrStart==null?'–':Math.round(b.hrStart))):res(b))),
-      ...(step>=3?['','Maske in s (Reinstehen / Trinken / HR fehlt): '+[1,2,3].map(v=>R.mask.reduce((a,m)=>a+(m===v),0)).join(' / ')]:[])].join('\n');
+      ...(step>=3?['','Maske in s (Reinstehen / Trinken / HR fehlt): '+[1,2,3].map(v=>R.mask.reduce((a,m)=>a+(m===v),0)).join(' / ')]:[]),
+      ...(step>=4?modelText():[])].join('\n');
   };
   const csv=(name,head,lines)=>{saveBlob(new Blob([head+'\n'+lines.join('\n')+'\n'],{type:'text/csv'}),name);toast('CSV exportiert')};
   const base='wattlink-'+new Date(sm.start).toISOString().slice(0,10);
   host.append(h('div',{class:'sub'},'FTP-Modell: Blöcke und Masken'),h('div',{class:'glass pad'},
-    segmented([[1,'1 Rohblöcke'],[2,'2 Verworfen'],[3,'3 Masken']],1,k=>{step=+k;paint()},'sm'),
-    h('div',{class:'hint'},'Die Balken erscheinen im Diagramm oben (Vollbild geht auch). 1: alle Rohblöcke mit Nummer, abwechselnd getönt. 2: grün gültig, rot verworfen, grau zu kurz. 3: dazu Masken über die ganze Höhe (orange Reinstehen, blau Trinken, grau HR fehlt).'),tab,
+    segmented([[1,'1 Rohblöcke'],[2,'2 Verworfen'],[3,'3 Masken'],[4,'4 Modell']],1,k=>{step=+k;paint()},'sm'),
+    h('div',{class:'hint'},'Die Balken erscheinen im Diagramm oben (Vollbild geht auch). 1: alle Rohblöcke mit Nummer, abwechselnd getönt. 2: grün gültig, rot verworfen, grau zu kurz. 3: dazu Masken über die ganze Höhe (orange Reinstehen, blau Trinken, grau HR fehlt). 4: dazu die angepasste Modellkurve (rosa) und die Taus.'),tab,
     h('div',{class:'addrow'},
       h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-seconds.csv','t_s,power_w,rpm,hr_bpm,paused,block,mask',T.map((t,i)=>[t,R.W[i]??'',R.C[i]??'',R.H[i]??'',R.PA[i]?1:0,R.blk[i],R.mask[i]].join(',')))},'Sekunden (CSV)'),
-      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-blocks.csv','block,start_s,duration_s,power_w,ended_by,state,reason,median_rpm,median_hr,mad_hr,masked_pct,masked_stand_s,masked_drink_s,masked_missing_s,hr_start,delta_power_w,hr_stats_start_s',B.map(b=>[b.nr,b.t0-T[0],b.dur,b.p,'"'+b.why+'"',b.state,'"'+b.reason+'"',b.medRpm??'',b.medHr??'',b.mad??'',b.maskFrac==null?'':(b.maskFrac*100).toFixed(1),b.cnt[0],b.cnt[1],b.cnt[2],b.hrStart==null?'':b.hrStart.toFixed(1),b.dP==null?'':Math.round(b.dP),b.cut].join(',')))},'Blöcke (CSV)'))));
+      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-blocks.csv','block,start_s,duration_s,power_w,ended_by,state,reason,median_rpm,median_hr,mad_hr,masked_pct,masked_stand_s,masked_drink_s,masked_missing_s,hr_start,delta_power_w,hr_stats_start_s,h_ss,se,q',B.map(b=>[b.nr,b.t0-T[0],b.dur,b.p,'"'+b.why+'"',b.state,'"'+b.reason+'"',b.medRpm??'',b.medHr??'',b.mad??'',b.maskFrac==null?'':(b.maskFrac*100).toFixed(1),b.cnt[0],b.cnt[1],b.cnt[2],b.hrStart==null?'':b.hrStart.toFixed(1),b.dP==null?'':Math.round(b.dP),b.cut,b.hss==null?'':b.hss.toFixed(2),b.se==null?'':b.se.toFixed(2),b.q==null?'':b.q.toFixed(3)].join(',')))},'Blöcke (CSV)'),
+      h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-model.csv','tau_lag_s,tau_drift_min,delta_bpm,sse,best',F.grid.map(g=>[g.tl,g.td,g.delta.toFixed(3),g.sse.toFixed(1),F.best&&g.tl===F.best.tauLag&&g.td===F.best.tauDrift?1:0].join(',')))},'Modell (CSV)'))));
   paint();
 }
 /* ───────── Einstellungen ───────── */
@@ -3892,7 +3945,7 @@ function testCard(sm,R,rec){
   paint();card.append(btn);return card;
 }
 async function openRun(id){
-  const host=$('#logd-body');host.replaceChildren();ld.cur=null;ld.id=id;ld.bands=null;
+  const host=$('#logd-body');host.replaceChildren();ld.cur=null;ld.id=id;ld.bands=null;ld.model=null;
   const sm=(await runList()).find(r=>r.id===id);
   if(!sm){toast('Einheit nicht gefunden');history.back();return}
   const d=new Date(sm.start);
@@ -4119,6 +4172,8 @@ function paintLd(T){
     for(let j=0;j<len-1;j++){const a=Hh[j],b=Hh[j+1];if(a==null||b==null)continue;
       g.strokeStyle=zc?Z[hrPos((a+b)/2,Z).i].col:LDC.h;g.lineWidth=zc?2:1.3;
       g.beginPath();g.moveTo(X(j,len),YH(a));g.lineTo(X(j+1,len),YH(b));g.stroke()}}
+  if(ld.model&&useH){const Mo=pick(ld.model);g.strokeStyle='#ff3d9a';g.lineWidth=2;g.beginPath();let on=false;
+    for(let j=0;j<len;j++){const v=Mo[j];if(v==null){on=false;continue}const x=X(j,len),y=YH(v);on?g.lineTo(x,y):g.moveTo(x,y);on=true}g.stroke()}
   /* Strich, Punkte und Widget (Widget schwebt über dem Diagramm, nicht darin) */
   const wg=T.wg;
   if(ld.cur==null){wg.style.display='none';return}
@@ -4265,7 +4320,7 @@ $('#bfile').addEventListener('change',async e=>{
   }catch(err){toast('Keine gültige Sicherung')}
 });
 refreshHrMax();
-window.WattLink={Device,compile,ftpBlocks,get state(){return S}};
+window.WattLink={Device,compile,ftpBlocks,ftpFit,get state(){return S}};
 })();
 </script>
 </body>
