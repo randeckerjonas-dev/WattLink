@@ -896,7 +896,9 @@ async function runGet(id,localOnly){let r=null;try{r=await idbTx('recs','readonl
 async function idbPut(v){try{const d=await idbOpen();d.transaction('kv','readwrite').objectStore('kv').put(v,'state')}catch(e){}}
 function idbGet(){return new Promise(async res=>{try{const d=await idbOpen();const q=d.transaction('kv').objectStore('kv').get('state');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)}catch(e){res(null)}})}
 function persistLocal(){const j=JSON.stringify(S);try{localStorage.setItem(KEY,j)}catch(e){}idbPut(j)}
-function save(){S._ts=Date.now();persistLocal();Cloud.queue()}   // _ts = Zeitstempel der letzten echten Änderung (für den Abgleich mit der Cloud)
+/* Merker „noch nicht in die Cloud geschrieben“ (pro Konto, überlebt Neustart/Offline): solange er gesetzt ist, gelten beim nächsten Abgleich die Gerätedaten */
+const dirtyKey=()=>'wattlink-dirty.'+OWNER;
+function save(){S._ts=Date.now();persistLocal();if(OWNER)lsSet(dirtyKey(),'1');Cloud.queue()}   // _ts = Zeitstempel der letzten echten Änderung (für den Abgleich mit der Cloud)
 S=load();
 /* ───────── Darstellung: Farbthemen, Hintergrund ───────── */
 const THEMES=[
@@ -927,7 +929,7 @@ function switchOwner(o){
   const sp=S&&S.settings&&S.settings.spId;
   OWNER=o;lsSet('wattlink-owner',o);KEY=keyFor(o);DBN=dbFor(o);LIVEK=liveFor(o);
   S=load();if(sp&&!S.settings.spId)S.settings.spId=sp;
-  persistLocal();applyAppearance();
+  persistLocal();try{refreshHrMax()}catch(e){}applyAppearance();
   try{stt.loaded=false;FtpCalc.last=null}catch(e){}
 }
 
@@ -1175,7 +1177,7 @@ const Cloud={
   apply(r){
     const j=this.parse(r);if(!j)return;
     if(play.running){this.pending=r;return}
-    this.pending=null;{const k=S.settings&&S.settings.spId;S=j;ensureStd(S);if(k&&!(S.settings&&S.settings.spId)){S.settings=S.settings||{};S.settings.spId=k}}persistLocal();applyAppearance();this.refreshUI();
+    this.pending=null;{const k=S.settings&&S.settings.spId;S=j;ensureStd(S);if(k&&!(S.settings&&S.settings.spId)){S.settings=S.settings||{};S.settings.spId=k}}persistLocal();refreshHrMax();applyAppearance();this.refreshUI();
   },
   refreshUI(){if(TABS.includes(cur()))render()},
   async start(){
@@ -1189,7 +1191,9 @@ const Cloud={
       if(!snap.exists()){await this.push()}
       else{
         const r=snap.data(),rts=r.ts||0;
-        if(!lts||rts>lts)this.apply(r);else if(lts>rts)await this.push();
+        if(lsGet(dirtyKey())==='1'&&lts)await this.push();   // Änderungen ohne Verbindung gemacht: Gerät gewinnt
+        else if(!lts||rts>lts)this.apply(r);else if(lts>rts)await this.push();
+        lsSet(dirtyKey(),null);
       }
       LS('wattlink-uid',uid);
       await this.syncRuns();
@@ -1224,7 +1228,7 @@ const Cloud={
   async flush(){
     if(!this.dirty||!this.user||!this.sdk||this.busy)return;
     this.busy=true;this.dirty=false;
-    try{await this.track(this.push());this.lastOk=Date.now();this.setSt(this.dirty?'pend':'')}
+    try{await this.track(this.push());this.lastOk=Date.now();if(!this.dirty)lsSet(dirtyKey(),null);this.setSt(this.dirty?'pend':'')}
     catch(e){this.dirty=true;this.setSt('err')}
     this.busy=false;
     if(this.dirty&&this.st!=='err')this.flush();
@@ -1353,7 +1357,17 @@ const W=p=>Math.round(p/100*S.settings.ftp);
 /* Herzfrequenzzonen: 5 Zonen nach Coggan, bezogen auf die Schwellen-HF (LTHR); Z5 = Leistungszonen Z5–Z7 zusammen */
 const HRZ_NAMES=['Aktive Erholung','Ausdauer','Tempo','Schwelle','VO2max und höher'];
 const HRZ_COL=['#6ec6f5','#6fd39a','#ffd23f','#ff9a3d','#ff4d5e'];
-const lthr=()=>S.settings.lthr||Math.round(S.settings.maxHr*.9);
+/* HRmax: manuell eingestellt (hrMaxManual) oder berechnet nach Geschlecht und Alter (Shargal 2015, Parameter hr_max_*); LTHR: manuell oder lthr_hr_max_ratio · HRmax (0,88) */
+const hrMaxCalc=()=>{const b=bodyNow();if(b.age==null||(b.sex!=='m'&&b.sex!=='f'))return null;
+  const k=b.sex==='m'?'male':'female';return Math.round(ftpParam('hr_max_'+k+'_a')-ftpParam('hr_max_'+k+'_b')*b.age)};
+function refreshHrMax(){
+  const s=S.settings;
+  if(s.hrMaxManual===undefined)s.hrMaxManual=s.maxHr!==190;   // früher eingestellter Wert zählt als manuell
+  if(s.hrMaxManual)return;
+  const v=hrMaxCalc();if(v==null||v===s.maxHr)return;
+  s.maxHr=v;save();
+}
+const lthr=()=>S.settings.lthr||Math.round(S.settings.maxHr*ftpParam('lthr_hr_max_ratio'));
 function hrZones(L=lthr(),mh=S.settings.maxHr){
   const r=p=>Math.round(L*p/100),lo=[0,r(69),r(84),r(95),r(106)],M=Math.max(mh,lo[4]+1);
   lo[0]=Math.min(Math.round(M*.5),lo[1]-1);
@@ -2613,7 +2627,7 @@ function buildRun(status){
     planned:Math.round(play.total),elapsed:Math.round(play.elapsed),moving:act.length,n:rows.length,ftp:S.settings.ftp,hrMax:S.settings.maxHr,lthr:lthr(),
     avgW:avg(w),maxW:max(w),avgHr:avg(hr),maxHr:max(hr),avgRpm:avg(c)};
   { const bd=bodyNow();if(bd.kg||bd.age!=null)sm.body=bd; }
-  sm.mmp=meanMax(rows);
+  sm.mmp=meanMax(rows);sm.mmpv=MMP_V;
   if(play.std)sm.test={kind:play.std,pause:Math.round(play.pauseSec),end:play.endWhy||(status==='completed'?'done':'abort')};
   return sm;
 }
@@ -3129,7 +3143,7 @@ function regCheck(){
   const s=S.settings,d={ftp:ftpOk(s.ftp)?Math.round(s.ftp):'',src:s.ftpSource||'',birth:birthOk(s.birth)?s.birth:'',sex:s.sex||''};
   const go1=h('button',{type:'button',class:'btn primary',disabled:true,onclick:()=>{
     if(!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex))return;
-    s.ftp=Math.round(d.ftp);s.ftpSource=d.src;s.birth=d.birth;s.sex=d.sex;save();regMark(false);
+    s.ftp=Math.round(d.ftp);s.ftpSource=d.src;s.birth=d.birth;s.sex=d.sex;refreshHrMax();save();regMark(false);
     regCheck();render();
   }},'Weiter');
   const chk=()=>{go1.disabled=!(ftpOk(d.ftp)&&d.src&&birthOk(d.birth)&&d.sex)};
@@ -3298,9 +3312,18 @@ function buildSettings(){
   };
   const lthrBox=h('div');
   const drawLthr=()=>{lthrBox.innerHTML='';
-    lthrBox.append(field('Schwellen-HF (LTHR)',{get:()=>lthr(),set:v=>{S.settings.lthr=Math.round(v);save()},step:1,min:80,max:230,unit:'bpm',cb:drawHr}),
-      h('div',{class:'hint'},'Ohne eigenen Wert: 90 % der maximalen Herzfrequenz.'))};
+    const man=!!S.settings.lthr;
+    lthrBox.append(field('Schwellen-HF (LTHR)',{get:()=>lthr(),set:v=>{S.settings.lthr=Math.round(v);save()},step:1,min:80,max:230,unit:'bpm',cb:()=>{drawLthr();drawHr()}}),
+      h('div',{class:'hint'},man?'Manuell eingestellt.':`Berechnet: ${Math.round(ftpParam('lthr_hr_max_ratio')*100)} % der maximalen Herzfrequenz.`),
+      ...(man?[h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.lthr;save();drawLthr();drawHr()}},'Auf berechnet zurück'))]:[]))};
   drawLthr();
+  const hrmBox=h('div');
+  const drawHrm=()=>{hrmBox.innerHTML='';
+    const man=!!S.settings.hrMaxManual,calc=hrMaxCalc();
+    hrmBox.append(field('Maximale Herzfrequenz',{get:()=>S.settings.maxHr,set:v=>{S.settings.maxHr=Math.round(v);S.settings.hrMaxManual=true;save()},step:1,min:100,max:230,unit:'bpm',cb:()=>{drawHrm();drawLthr();drawHr()}}),
+      h('div',{class:'hint'},man?'Manuell eingestellt.':calc!=null?'Berechnet aus Alter und Geschlecht.':'Standardwert, bis Geburtsdatum und Geschlecht bekannt sind.'),
+      ...(man&&calc!=null?[h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>{S.settings.hrMaxManual=false;refreshHrMax();save();drawHrm();drawLthr();drawHr()}},'Auf berechnet zurück'))]:[]))};
+  drawHrm();
   SETSEC={};
   const sec=(key,title,icon,groups,open)=>{SETSEC[key]={title,icon,open,groups:groups.map(g=>Array.isArray(g)?{n:g}:g instanceof Node?{n:[g]}:g)}};
   /* Konto */
@@ -3336,15 +3359,15 @@ function buildSettings(){
   amode=keyOf();buildAcct();paintSt();Cloud.listeners.add(updAcct);
   const leist=[
       field('FTP',{get:()=>S.settings.ftp,set:v=>{S.settings.ftp=Math.round(v);save()},step:5,min:50,max:600,unit:'W',cb:drawZones}),
-      field('Maximale Herzfrequenz',{get:()=>S.settings.maxHr,set:v=>{S.settings.maxHr=Math.round(v);save()},step:1,min:100,max:230,unit:'bpm',cb:()=>{drawLthr();drawHr()}}),
+      hrmBox,
       lthrBox];
   const koerper=[
       field('Gewicht',{get:()=>S.settings.kg||70,empty:()=>!S.settings.kg,set:v=>{S.settings.kg=Math.round(v*10)/10;save()},step:.5,min:30,max:250,unit:'kg'}),
       (()=>{const inp=h('input',{type:'date',class:'fi bdate',value:S.settings.birth||'',max:new Date().toISOString().slice(0,10),min:'1900-01-01'});
-        inp.addEventListener('change',()=>{S.settings.birth=inp.value||'';save()});
+        inp.addEventListener('change',()=>{S.settings.birth=inp.value||'';refreshHrMax();save();drawHrm();drawLthr();drawHr()});
         return h('div',{class:'field'},h('div',{class:'fl'},'Geburtsdatum'),h('div',{class:'ctl'},inp))})(),
       h('div',{class:'field'},h('div',{class:'fl'},'Geschlecht'),
-        segmented([['m','Männlich'],['f','Weiblich']],S.settings.sex,k=>{S.settings.sex=k;save()},'sm'))];
+        segmented([['m','Männlich'],['f','Weiblich']],S.settings.sex,k=>{S.settings.sex=k;refreshHrMax();save();drawHrm();drawLthr();drawHr()},'sm'))];
   sec('konto','Konto','user',[acctBox],()=>{Cloud.listeners.add(updAcct);updAcct()});
   sec('body','Leistungs- und Körperdaten','body',[{t:'Leistung',n:leist},{t:'Körperdaten',n:koerper}]);
   sec('pzones','Leistungszonen','zbolt',[zones]);
@@ -3679,7 +3702,7 @@ function loadOf(A){
   return{IF,tss};
 }
 /* Bestenleistungen: höchste Durchschnittsleistung über feste Dauern (lückenlose Sekunden, ohne Pausen) */
-const MMP_D=[5,15,30,60,300,600,1200,1800,3600];
+const MMP_D=[5,15,30,60,180,300,600,1200,1800,3600,5400],MMP_V=2;   // V2: 3 und 90 min neu (FTP-Modell); ältere Einheiten werden beim Ansehen nachgerechnet
 function meanMax(rows){
   const v=(rows||[]).map(r=>r[6]||r[2]==null||r[2]<0?null:r[2]),ps=[0],pc=[0];
   v.forEach((x,i)=>{ps.push(ps[i]+(x||0));pc.push(pc[i]+(x!=null?1:0))});
@@ -3817,8 +3840,8 @@ async function openRun(id){
 }
 /* Bestenleistungen ganz unten; Pokal = neuer persönlicher Bestwert gegenüber allen anderen Einheiten */
 async function bestCard(host,sm,A){
-  const mine=sm.mmp&&Object.keys(sm.mmp).length?sm.mmp:meanMax(A.rows);
-  if(!sm.mmp){sm.mmp=mine;runPutSum(sm)}
+  if(sm.mmpv!==MMP_V){sm.mmp=meanMax(A.rows);sm.mmpv=MMP_V;runPutSum(sm)}
+  const mine=sm.mmp||{};
   const box=h('div',{class:'glass pad'}),title=h('div',{class:'sub'},'Bestenleistungen');
   const kg=(sm.body||bodyNow()).kg,ds=MMP_D.filter(d=>mine[d]);
   if(!ds.length)return;
@@ -3836,7 +3859,8 @@ async function bestCard(host,sm,A){
   const prior={};
   for(const r of await runList()){
     if(r.id===sm.id)continue;
-    if(!r.mmp){const rc=await runGet(r.id,true);if(!rc||!rc.rows)continue;r.mmp=meanMax(rc.rows);runPutSum(r)}
+    if(r.mmpv!==MMP_V){const rc=await runGet(r.id,true);if(rc&&rc.rows){r.mmp=meanMax(rc.rows);r.mmpv=MMP_V;runPutSum(r)}}
+    if(!r.mmp)continue;
     for(const d in r.mmp)prior[d]=Math.max(prior[d]||0,r.mmp[d]);
   }
   if(ld.id===sm.id&&box.isConnected)paint(prior);
@@ -4097,6 +4121,7 @@ $('#bfile').addEventListener('change',async e=>{
     delete j.app;delete j.backup;j.settings=Object.assign(defaults(),j.settings);S=j;save();applyAppearance();toast('Sicherung geladen');resetHome();
   }catch(err){toast('Keine gültige Sicherung')}
 });
+refreshHrMax();
 window.WattLink={Device,compile,get state(){return S}};
 })();
 </script>
