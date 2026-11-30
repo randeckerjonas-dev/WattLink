@@ -2671,6 +2671,7 @@ function testResult(sm,rows,blocks){
 }
 async function storeRun(sm){
   const ok=await runSave(sm,{id:sm.id,cols:REC_COLS,rows:play.rec,blocks:clone(play.blocks).map(b=>{if(b.o0!=null){b.p0=b.o0;b.p1=b.o1}delete b.o0;delete b.o1;return b})});
+  if(ok)FtpCalc.request('neue Einheit');
   toast(ok?'Einheit im Logbuch gespeichert':'Speichern fehlgeschlagen');
 }
 /* gespeichert wird ab 5 Min. Fahrzeit gefragt – im Demo-Modus immer */
@@ -3119,6 +3120,9 @@ const FtpCalc={
         const days=[...byDay.keys()],log=[],out=[];
         const L=(day,step,input,result)=>{if(log.length<5000)log.push({t:Date.now(),day,step,input,result})};
         L(null,'start',{reason:why,runs:runs.length,days:days.length},null);
+        const pm={};let np=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
+        for(const r of runs){try{const rec=await runGet(r.id,true);if(rec&&rec.rows&&rec.rows.length){pm[r.id]=ftpPoints(r,rec.rows);np+=pm[r.id].points.length}}catch(e){}await new Promise(q=>setTimeout(q,0))}
+        await kvPut('ftp_points',{built_at:Date.now(),points:pm});L(null,'points',{runs:Object.keys(pm).length,points:np},'gespeichert');
         let st={d:null},aborted=false;   // D_A kommt in Schritt 6
         for(let i=0;i<days.length;i++){
           this.prog={i,n:days.length,day:days[i]};this.ui();
@@ -3310,6 +3314,42 @@ function ftpFit(R){
   });
   return out;
 }
+/* ───────── FTP-Modell V5, Schritt 3c: Punktespeicher und Gerade HR_ss,d(P) (Entwicklungsmodus) ───────── */
+const dayKey=ms=>new Date(ms).toLocaleDateString('sv-SE');
+/* Block-Punkte einer Aktivität (Blöcke von hr_store_range_pct der FTP, nur gültige) samt Taus; Speicher: kv 'ftp_points' = {built_at, points:{Aktivitäts-ID: …}} */
+function ftpPoints(run,rows){
+  const R=ftpBlocks(rows),F=ftpFit(R),ftp=run.ftp||S.settings.ftp,[lo,hi]=ftpParam('hr_store_range_pct');
+  const pts=R.blocks.filter(b=>b.state==='ok'&&b.hss!=null&&b.p/ftp*100>=lo&&b.p/ftp*100<=hi)
+    .map(b=>({nr:b.nr,t0:b.t0-R.T[0],p:b.p,hss:+b.hss.toFixed(2),se:+b.se.toFixed(3),q:+b.q.toFixed(3),level:b.level,tau:b.tauLag}));
+  return{id:run.id,start:run.start,ftp,taus:F.best?{up:F.best.tauUp,down:F.best.tauDown,drift_min:F.best.tauDrift,delta:+F.best.delta.toFixed(2),fitted:F.drift}:null,points:pts};
+}
+/* Gerade HR_ss,d(P) = a·P + b zum Zeitpunkt dMs aus den Punkten aller Aktivitäten bis dahin.
+   Punkte: 55–100 % der FTP (ftpNow). Gewicht w = q·exp(−Alter/τ). τ = kleinster Wert des Gitters, bei dem Punkte bis Alter 2·τ mindestens line_min_blocks Blöcke,
+   line_min_days Tage und line_min_span_pct % FTP Leistungsspanne haben. Gewichtete kleinste Quadrate; SE(a) aus der gewichteten Reststreuung (Gewichte auf Mittel 1 normiert,
+   Freiheitsgrade n−2). Gültig nur bei a > 0 und SE(a) < line_slope_se_max_pct % von a. */
+function ftpLine(runs,dMs,ftpNow){
+  const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),pts=[];
+  runs.forEach(r=>{if(r.start>dMs)return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
+    if(pc>=lo&&pc<=hi)pts.push({p:p.p,y:p.hss,q:p.q,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),run:r.id,nr:p.nr})})});
+  const out={ok:false,reason:'',rows:[],pts,tau:null};
+  for(const tau of P('tau_weight_grid_days')){
+    const sub=pts.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
+    const span=sub.length?(Math.max(...sub.map(p=>p.p))-Math.min(...sub.map(p=>p.p)))/ftpNow*100:0;
+    const ok=sub.length>=P('line_min_blocks')&&days>=P('line_min_days')&&span>=P('line_min_span_pct');
+    out.rows.push({tau,n:sub.length,days,span,ok});if(ok&&out.tau==null)out.tau=tau;
+  }
+  if(out.tau==null){out.reason='zu wenig Daten: auch τ = '+Math.max(...P('tau_weight_grid_days'))+' Tage reicht nicht';return out}
+  pts.forEach(p=>{p.w=p.q*Math.exp(-p.age/out.tau)});
+  const n=pts.length,sw=pts.reduce((a,p)=>a+p.w,0);if(!(sw>0)){out.reason='alle Gewichte 0';return out}
+  const m=sw/n,W=pts.map(p=>p.w/m),xb=pts.reduce((a,p,i)=>a+W[i]*p.p,0)/n,yb=pts.reduce((a,p,i)=>a+W[i]*p.y,0)/n;
+  const sxx=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)**2,0),sxy=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)*(p.y-yb),0);
+  if(!(sxx>0)){out.reason='keine Leistungsspanne';return out}
+  const a=sxy/sxx,b=yb-a*xb,rss=pts.reduce((s2,p,i)=>s2+W[i]*(p.y-a*p.p-b)**2,0),se=Math.sqrt(rss/Math.max(1,n-2)/sxx);
+  Object.assign(out,{a,b,seA:se,sePct:a>0?se/a*100:null,n,sigma:Math.sqrt(rss/Math.max(1,n-2))});
+  if(!(a>0)){out.reason='Steigung a ≤ 0';return out}
+  if(out.sePct>=P('line_slope_se_max_pct')){out.reason='SE(a) = '+out.sePct.toFixed(0)+' % von a, erlaubt unter '+P('line_slope_se_max_pct')+' %';return out}
+  out.ok=true;return out;
+}
 const MASK_NAME=['','Reinstehen','Trinken','HR fehlt'],MASK_RGB=['','255,176,46','74,163,255','154,150,184'];
 /* Die Hintergrundbalken zeichnet das Diagramm der Einheit (paintLd, ld.bands): Zeilenbereich a..b, Farbe, Beschriftung */
 function ftpBands(R,step,minS){
@@ -3367,6 +3407,41 @@ function ftpBlockCard(host,sm,rows){
       h('button',{type:'button',class:'btn',onclick:()=>csv(base+'-model.csv','tau_lag_up_s,tau_lag_down_s,delta_bpm,sse,best',fit().grid.map(g=>[g.tu,g.tdn,g.delta.toFixed(3),g.sse.toFixed(1),F.best&&g.tu===F.best.tauUp&&g.tdn===F.best.tauDown?1:0].join(',')))},'Modell (CSV)'))));
   attachLd(ld.devT);requestAnimationFrame(drawLd);
   paint();
+}
+/* Diagramm pro Aktivität: Block-Punkte H_ss über Leistung, Gerade zum Datum der Aktivität, FTP und LTHR; FTP nach HR-Methode nur als Anzeige */
+async function ftpLineCard(host,sm,rows){
+  const cv=h('canvas',{style:'width:100%;height:230px;display:block'}),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
+  const own=h('div',{class:'glass pad'},cv,tab,h('div',{class:'addrow'}));
+  host.append(h('div',{class:'sub'},'FTP-Modell: Gerade HR_ss(P)'),own);
+  let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
+  if(!own.isConnected)return;
+  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows),runs=[...others,me];
+  const ftp=S.settings.ftp,L=ftpLine(runs,sm.start,ftp),lt=lthr(),pad=(v,k)=>String(v).padEnd(k);
+  const fh=L.ok?(lt-L.b)/L.a:null;
+  tab.textContent=[
+    L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage, ${L.n} Blöcke, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
+    `LTHR ${lt} bpm, FTP ${Math.round(ftp)} W`+(L.ok?`, FTP nach HR-Methode ${Math.round(fh)} W (${fh>=ftp?'+':''}${Math.round(fh-ftp)} W)`:''),
+    `Dieser Einheit: ${me.points.length} Blöcke, Taus ${me.taus?`hoch ${me.taus.up} s, runter ${me.taus.down} s, δ ${me.taus.delta} bpm`:'–'}`,
+    '','τ in Tagen  Blöcke (Alter ≤ 2τ)  Tage  Spanne %FTP  erfüllt',
+    ...L.rows.map(r=>pad(r.tau,12)+pad(r.n,21)+pad(r.days,6)+pad(r.span.toFixed(0),13)+(r.ok?(r.tau===L.tau?'ja, gewählt':'ja'):'nein'))].join('\n');
+  own.querySelector('.addrow').append(h('button',{type:'button',class:'btn',onclick:()=>{
+    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
+    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
+  /* Diagramm */
+  const Wd=cv.clientWidth||340,Ht=230,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const pts=L.pts,Lm=36,Rm=10,Tp=10,Bm=22,x0=ftp*.4,x1=ftp*1.2,ys=[...pts.map(p=>p.y),lt];
+  const yLo=Math.floor((Math.min(...ys)-5)/10)*10,yHi=Math.ceil((Math.max(...ys)+5)/10)*10;
+  const X=v=>Lm+(v-x0)/(x1-x0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-(v-yLo)/(yHi-yLo));
+  g.font='10.5px Outfit,Roboto,sans-serif';g.textBaseline='middle';g.lineWidth=1;
+  for(let v=Math.ceil(yLo/10)*10;v<=yHi;v+=10){g.strokeStyle=`rgba(${TC.n},.13)`;g.beginPath();g.moveTo(Lm,Math.round(Y(v))+.5);g.lineTo(Wd-Rm,Math.round(Y(v))+.5);g.stroke();g.fillStyle=TC.ink3;g.textAlign='right';g.fillText(v,Lm-5,Y(v))}
+  g.textAlign='center';for(let pc=40;pc<=120;pc+=20){g.fillStyle=TC.ink3;g.fillText(Math.round(ftp*pc/100)+' W',X(ftp*pc/100),Ht-9)}
+  g.setLineDash([5,4]);g.strokeStyle=`rgba(${TC.inkr},.4)`;g.beginPath();g.moveTo(X(ftp),Tp);g.lineTo(X(ftp),Ht-Bm);g.moveTo(Lm,Y(lt));g.lineTo(Wd-Rm,Y(lt));g.stroke();g.setLineDash([]);
+  g.fillStyle=`rgba(${TC.inkr},.6)`;g.textAlign='left';g.fillText('FTP',X(ftp)+3,Tp+6);g.fillText('LTHR',Lm+3,Y(lt)-7);
+  const maxW=Math.max(1e-9,...pts.map(p=>p.w||0));
+  pts.forEach(p=>{g.fillStyle=p.run===sm.id?LDC.h:`rgba(${TC.n},.45)`;g.beginPath();g.arc(X(p.p),Y(p.y),2.5+3*Math.sqrt((p.w||0)/maxW),0,7);g.fill()});
+  if(L.ok){g.strokeStyle='#ff3d9a';g.lineWidth=2;g.beginPath();g.moveTo(X(x0),Y(L.a*x0+L.b));g.lineTo(X(x1),Y(L.a*x1+L.b));g.stroke();
+    g.fillStyle='#ff3d9a';g.beginPath();g.arc(X(fh),Y(lt),4.5,0,7);g.fill()}
 }
 /* ───────── Einstellungen ───────── */
 V.setp={enter(p){
@@ -4022,7 +4097,7 @@ async function openRun(id){
         h('button',{type:'button',class:'iconbtn glass','aria-label':'Vollbild',html:I('expand',20),onclick:openFs}))));
     attachLd(ld.T);
     requestAnimationFrame(drawLd);
-    if(devMode())ftpBlockCard(host,sm,A.rows);
+    if(devMode()){ftpBlockCard(host,sm,A.rows);ftpLineCard(host,sm,A.rows)}
     const zcard=(title,cols,secs)=>{
       const tot=secs.reduce((a,b)=>a+b,0)||1,mx=Math.max(...secs,1);
       return[h('div',{class:'sub'},title),h('div',{class:'glass pad'},...secs.map((s,i)=>h('div',{class:'zd'},h('b',{},`Z${i+1}`),
@@ -4336,7 +4411,7 @@ $('#bfile').addEventListener('change',async e=>{
   }catch(err){toast('Keine gültige Sicherung')}
 });
 refreshHrMax();
-window.WattLink={Device,compile,ftpBlocks,ftpFit,get state(){return S}};
+window.WattLink={Device,compile,ftpBlocks,ftpFit,ftpPoints,ftpLine,get state(){return S}};
 })();
 </script>
 </body>
