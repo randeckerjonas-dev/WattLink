@@ -50,7 +50,7 @@ details.glass{margin-top:14px}
 .setrow{display:flex;align-items:center;gap:14px;width:100%;padding:13px 2px;background:none;border:0;border-top:1px solid rgba(var(--n),.1);font:inherit;font-size:16px;color:var(--ink);text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .setrow:first-child{border-top:0}.setrow .si2{display:inline-flex;color:var(--ink2)}.setrow .ch{margin-left:auto;display:inline-flex;color:var(--ink3)}
 #set-body .glass.pad.sg{padding-top:4px;padding-bottom:4px}
-#setp-body .glass.pad{margin-bottom:12px}
+#setp-body .glass.pad,#ftp-body .glass.pad{margin-bottom:12px}
 .acct-err{color:#d6336c}
 .psub{font-size:12.5px;color:var(--ink2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px}
@@ -691,6 +691,15 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
       <div></div>
     </header>
     <div class="scroll" id="setp-body"></div>
+  </section>
+
+  <section class="page" id="ftp">
+    <header class="tb">
+      <button class="iconbtn glass l" data-act="back" data-i="back" aria-label="Zurück"></button>
+      <div class="tbc"><div class="ptitle">FTP</div></div>
+      <div></div>
+    </header>
+    <div class="scroll" id="ftp-body"></div>
   </section>
 
   <section class="page" id="editp">
@@ -3003,14 +3012,14 @@ const FTP_PARAMS=[];
   P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',10,'s');P(g,'drink_stand_gap_s',10,'s');
   P(g,'mask_max_pct',30,'%');P(g,'hr_start_window_s',10,'s');P(g,'hr_start_max_gap_s',60,'s');
   g='HR-Modell';
-  P(g,'tau_lag_up_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_lag_down_grid_s',[20,30,45,60,75,90],'s',false,true);P(g,'drift_max_bpm',15,'bpm');P(g,'level_tol_pct',20,'%');
+  P(g,'tau_lag_up_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_lag_down_grid_s',[20,30,45,60,75,90],'s',false,true);P(g,'drift_max_bpm',15,'bpm');P(g,'level_tol_pct',20,'%');P(g,'drift_long_block_min',15,'min');
   P(g,'drift_fit_min_block_min',20,'min');P(g,'drift_fit_min_span_min',15,'min');
   P(g,'drift_default_bpm',0,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
   P(g,'h_ss_se_max_bpm',4,'bpm');P(g,'quality_ref_min',6,'min');
   P(g,'hr_store_range_pct',[40,120],'%');P(g,'hr_fit_range_pct',[55,100],'%');
   g='Gerade';
   P(g,'tau_weight_grid_days',[14,21,28,42,56,84],'Tage',false,true);
-  P(g,'line_min_blocks',15);P(g,'line_min_days',3,'Tage');P(g,'line_min_span_pct',25,'%');P(g,'line_age_factor',2);P(g,'line_slope_se_max_pct',30,'%');
+  P(g,'line_min_blocks',30);P(g,'line_min_days',7,'Tage');P(g,'line_min_span_pct',50,'%');P(g,'line_fallback_factor',0.25);P(g,'line_age_factor',2);P(g,'line_slope_se_max_pct',30,'%');
   g='Schranken';
   P(g,'bound_durations_min',[3,4,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.14,0.08,0.04,0.02,0,0.04]);
   P(g,'bound_g_lower_per_week',0.01);P(g,'bound_d_upper_extra',0.03);P(g,'bound_g_upper_per_week',0.015);P(g,'bound_max_age_weeks',26,'Wochen');
@@ -3272,7 +3281,7 @@ function ftpBlocks(rows){
    H_ss des Blocks = H_g + hr_per_watt·(P_Block − Stufenmittel). (hr_per_watt soll später aus der Steigung der HR_ss(P)-Geraden kommen.)
    Umgestellt: HR − HR_start·E − k·ΔP·(1−E) = H_g·(1−E) + δ·(g(t) − g(t0)·E) mit E = e^(−(t−t0)/τ_lag): linear in H_g (je Stufe) und δ.
    Je Gitterpunkt (τ_lag hoch, τ_lag runter) kleinste Quadrate über alle unmaskierten Sekunden; kleinste Fehlerquadratsumme gewinnt.
-   δ wird nur angepasst, wenn genug Daten da sind und mindestens eine Stufe aus 2 Blöcken besteht (sonst sind δ und H_g nicht trennbar). */
+   δ wird nur angepasst, wenn genug Daten da sind und mindestens eine Stufe aus 2 Blöcken besteht oder ein Block mindestens drift_long_block_min lang ist (dort steigt die HR bei konstanter Leistung sichtbar; sonst sind δ und H_g nicht trennbar). */
 function ftpFit(R){
   const P=ftpParam,{blocks,mask,T,H}=R,n=T.length,t00=T[0],k=P('hr_per_watt');
   const ok=blocks.filter(b=>b.state==='ok'&&b.hrStart!=null);
@@ -3287,7 +3296,7 @@ function ftpFit(R){
   const D=ok.map(b=>{const dt=[],ta=[],hr=[];for(let x=b.s;x<=b.e;x++)if(!mask[x]&&H[x]>0){dt.push(T[x]-b.t0);ta.push(T[x]-t00);hr.push(H[x])}
     return{b,dt,ta,hr,ta0:b.t0-t00,down:b.dP!=null&&b.dP<0}});
   const used=ok.reduce((a,b)=>a+b.dur,0),span=T[ok[ok.length-1].e]-ok[0].t0;
-  out.drift=used>=P('drift_fit_min_block_min')*60&&span>=P('drift_fit_min_span_min')*60&&lv.some(L=>L.bl.length>1);
+  out.drift=used>=P('drift_fit_min_block_min')*60&&span>=P('drift_fit_min_span_min')*60&&(lv.some(L=>L.bl.length>1)||ok.some(b=>b.dur>=P('drift_long_block_min')*60));
   const td=P('drift_default_tau_min'),dMax=P('drift_max_bpm'),d0=P('drift_default_bpm'),g=t=>1-Math.exp(-t/(td*60));
   const evalAt=(tu,tdn)=>{
     const G=lv.map(()=>({Saa:0,Say:0,Sac:0,Scc:0,Scy:0,Syy:0,N:0}));
@@ -3330,7 +3339,7 @@ function ftpPoints(run,rows){
 function ftpLine(runs,dMs,ftpNow){
   const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),pts=[];
   runs.forEach(r=>{if(r.start>dMs)return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
-    if(pc>=lo&&pc<=hi)pts.push({p:p.p,y:p.hss,q:p.q,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),run:r.id,nr:p.nr})})});
+    if(pc>=lo&&pc<=hi)pts.push({p:p.p,y:p.hss,q:p.q,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
   const out={ok:false,reason:'',rows:[],pts,tau:null};
   for(const tau of P('tau_weight_grid_days')){
     const sub=pts.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
@@ -3338,7 +3347,11 @@ function ftpLine(runs,dMs,ftpNow){
     const ok=sub.length>=P('line_min_blocks')&&days>=P('line_min_days')&&span>=P('line_min_span_pct');
     out.rows.push({tau,n:sub.length,days,span,ok});if(ok&&out.tau==null)out.tau=tau;
   }
-  if(out.tau==null){out.reason='zu wenig Daten: auch τ = '+Math.max(...P('tau_weight_grid_days'))+' Tage reicht nicht';return out}
+  if(out.tau==null){   // Rückfall: größtes τ, wenn alle drei Mindestwerte zu line_fallback_factor erfüllt sind; Ergebnis gilt als „eingeschränkt“
+    const f=P('line_fallback_factor'),r=out.rows[out.rows.length-1];
+    if(r&&r.n>=f*P('line_min_blocks')&&r.days>=f*P('line_min_days')&&r.span>=f*P('line_min_span_pct')){out.tau=Math.max(...P('tau_weight_grid_days'));out.reduced=true}
+    else{out.reason='zu wenig Daten: auch τ = '+Math.max(...P('tau_weight_grid_days'))+' Tage und '+Math.round(f*100)+' % der Mindestwerte reichen nicht';return out}
+  }
   pts.forEach(p=>{p.w=p.q*Math.exp(-p.age/out.tau)});
   const n=pts.length,sw=pts.reduce((a,p)=>a+p.w,0);if(!(sw>0)){out.reason='alle Gewichte 0';return out}
   const m=sw/n,W=pts.map(p=>p.w/m),xb=pts.reduce((a,p,i)=>a+W[i]*p.p,0)/n,yb=pts.reduce((a,p,i)=>a+W[i]*p.y,0)/n;
@@ -3408,28 +3421,10 @@ function ftpBlockCard(host,sm,rows){
   attachLd(ld.devT);requestAnimationFrame(drawLd);
   paint();
 }
-/* Diagramm pro Aktivität: Block-Punkte H_ss über Leistung, Gerade zum Datum der Aktivität, FTP und LTHR; FTP nach HR-Methode nur als Anzeige */
-async function ftpLineCard(host,sm,rows){
-  const cv=h('canvas',{style:'width:100%;height:230px;display:block'}),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
-  const own=h('div',{class:'glass pad'},cv,tab,h('div',{class:'addrow'}));
-  host.append(h('div',{class:'sub'},'FTP-Modell: Gerade HR_ss(P)'),own);
-  let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
-  if(!own.isConnected)return;
-  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows),runs=[...others,me];
-  const ftp=S.settings.ftp,L=ftpLine(runs,sm.start,ftp),lt=lthr(),pad=(v,k)=>String(v).padEnd(k);
-  const fh=L.ok?(lt-L.b)/L.a:null;
-  tab.textContent=[
-    L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage, ${L.n} Blöcke, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
-    `LTHR ${lt} bpm, FTP ${Math.round(ftp)} W`+(L.ok?`, FTP nach HR-Methode ${Math.round(fh)} W (${fh>=ftp?'+':''}${Math.round(fh-ftp)} W)`:''),
-    `Dieser Einheit: ${me.points.length} Blöcke, Taus ${me.taus?`hoch ${me.taus.up} s, runter ${me.taus.down} s, δ ${me.taus.delta} bpm`:'–'}`,
-    '','τ in Tagen  Blöcke (Alter ≤ 2τ)  Tage  Spanne %FTP  erfüllt',
-    ...L.rows.map(r=>pad(r.tau,12)+pad(r.n,21)+pad(r.days,6)+pad(r.span.toFixed(0),13)+(r.ok?(r.tau===L.tau?'ja, gewählt':'ja'):'nein'))].join('\n');
-  own.querySelector('.addrow').append(h('button',{type:'button',class:'btn',onclick:()=>{
-    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
-    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
-  /* Diagramm */
-  const Wd=cv.clientWidth||340,Ht=230,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
-  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+/* Gemeinsames Diagramm (Aktivitätsanalyse und FTP-Seite): Block-Punkte H_ss über Leistung, Gerade, FTP und LTHR; o = {ftp, lt, own (Aktivitäts-ID, hervorgehoben), bAct (b nur dieser Einheit), sel (gewählter Punkt)} */
+function drawLineChart(cv,L,o){
+  const {ftp,lt}=o,Wd=cv.clientWidth||340,Ht=230,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);cv._hit=[];
   const pts=L.pts,Lm=36,Rm=10,Tp=10,Bm=22,x0=ftp*.4,x1=ftp*1.2,ys=[...pts.map(p=>p.y),lt];
   const yLo=Math.floor((Math.min(...ys)-5)/10)*10,yHi=Math.ceil((Math.max(...ys)+5)/10)*10;
   const X=v=>Lm+(v-x0)/(x1-x0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-(v-yLo)/(yHi-yLo));
@@ -3439,9 +3434,69 @@ async function ftpLineCard(host,sm,rows){
   g.setLineDash([5,4]);g.strokeStyle=`rgba(${TC.inkr},.4)`;g.beginPath();g.moveTo(X(ftp),Tp);g.lineTo(X(ftp),Ht-Bm);g.moveTo(Lm,Y(lt));g.lineTo(Wd-Rm,Y(lt));g.stroke();g.setLineDash([]);
   g.fillStyle=`rgba(${TC.inkr},.6)`;g.textAlign='left';g.fillText('FTP',X(ftp)+3,Tp+6);g.fillText('LTHR',Lm+3,Y(lt)-7);
   const maxW=Math.max(1e-9,...pts.map(p=>p.w||0));
-  pts.forEach(p=>{g.fillStyle=p.run===sm.id?LDC.h:`rgba(${TC.n},.45)`;g.beginPath();g.arc(X(p.p),Y(p.y),2.5+3*Math.sqrt((p.w||0)/maxW),0,7);g.fill()});
+  pts.forEach(p=>{const r=2.5+3*Math.sqrt((p.w||0)/maxW);g.fillStyle=p.run===o.own?LDC.h:`rgba(${TC.n},.45)`;g.beginPath();g.arc(X(p.p),Y(p.y),r,0,7);g.fill();cv._hit.push({x:X(p.p),y:Y(p.y),pt:p})});
   if(L.ok){g.strokeStyle='#ff3d9a';g.lineWidth=2;g.beginPath();g.moveTo(X(x0),Y(L.a*x0+L.b));g.lineTo(X(x1),Y(L.a*x1+L.b));g.stroke();
-    g.fillStyle='#ff3d9a';g.beginPath();g.arc(X(fh),Y(lt),4.5,0,7);g.fill()}
+    if(o.bAct!=null){g.setLineDash([4,4]);g.lineWidth=1.5;g.strokeStyle=LDC.h;g.beginPath();g.moveTo(X(x0),Y(L.a*x0+o.bAct));g.lineTo(X(x1),Y(L.a*x1+o.bAct));g.stroke();g.setLineDash([])}
+    g.fillStyle='#ff3d9a';g.beginPath();g.arc(X((lt-L.b)/L.a),Y(lt),4.5,0,7);g.fill()}
+  if(o.sel){const q=cv._hit.find(k=>k.pt===o.sel);if(q){g.strokeStyle=`rgba(${TC.inkr},.9)`;g.lineWidth=2;g.beginPath();g.arc(q.x,q.y,9,0,7);g.stroke()}}
+}
+/* Punkt antippen: nächster Punkt innerhalb von 18 px (sonst Auswahl aufheben) */
+function bindPick(cv,onPick){cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=324;
+  (cv._hit||[]).forEach(q=>{const d=(q.x-x)**2+(q.y-y)**2;if(d<bd){bd=d;best=q.pt}});onPick(best)}}
+const runNames=async()=>{const m={};(await runList()).forEach(r=>{m[r.id]=r});return m};
+/* Widget zum gewählten Punkt: Leistung, H_ss, Aktivität mit Datum, Alter, Gewichtung */
+function pickText(pt,L,names){
+  if(!pt)return 'Punkt antippen für Details';
+  const r=names[pt.run]||{},sw=L.pts.reduce((a,p)=>a+(p.w||0),0);
+  return [`P ${Math.round(pt.p)} W · HR_ss ${pt.y.toFixed(1)} bpm`,
+    `Aktivität: ${r.name||pt.run}, ${new Date(pt.start).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}, Block ${pt.nr}`,
+    `Alter ${pt.age.toFixed(1)} Tage · Qualität q ${pt.q.toFixed(2)} · Gewicht ${pt.w==null?'–':pt.w.toFixed(3)+' ('+(sw>0?(pt.w/sw*100).toFixed(1):'0')+' % der Summe)'}`].join('\n');
+}
+/* Textblock zur Geraden (gemeinsam) */
+function lineText(L,ftp,lt){
+  const pad=(v,k)=>String(v).padEnd(k),fh=L.ok?(lt-L.b)/L.a:null;
+  return [L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage${L.reduced?', eingeschränkt: nur '+Math.round(ftpParam('line_fallback_factor')*100)+' % der Mindestwerte':''}, ${L.n} Blöcke, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
+    `LTHR ${lt} bpm, FTP ${Math.round(ftp)} W`+(L.ok?`, FTP_HR (Gerade) ${Math.round(fh)} W (${fh>=ftp?'+':''}${Math.round(fh-ftp)} W)`:''),
+    '','τ in Tagen  Blöcke (Alter ≤ 2τ)  Tage  Spanne %FTP  erfüllt',
+    ...L.rows.map(r=>pad(r.tau,12)+pad(r.n,21)+pad(r.days,6)+pad(r.span.toFixed(0),13)+(r.ok?(r.tau===L.tau?'ja, gewählt':'ja'):'nein'))].join('\n');
+}
+/* Karte pro Aktivität. Zwei Werte: FTP_HR (Gerade) = Schnitt der Geraden bis zu diesem Datum mit LTHR; FTP_HR (Einheit) = nur b aus den Punkten dieser Einheit, Steigung a der Geraden (schwankt stark, nur Anzeige) */
+async function ftpLineCard(host,sm,rows){
+  const cv=h('canvas',{style:'width:100%;height:230px;display:block'}),pk=h('pre',{class:'plog'},'Punkt antippen für Details'),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
+  const own=h('div',{class:'glass pad'},cv,pk,tab,h('div',{class:'addrow'}));
+  host.append(h('div',{class:'sub'},'FTP-Modell: Gerade HR_ss(P)'),own);
+  let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
+  const names=await runNames();
+  if(!own.isConnected)return;
+  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows),runs=[...others,me];
+  const ftp=S.settings.ftp,L=ftpLine(runs,sm.start,ftp),lt=lthr();
+  let bAct=null,fhAct=null;
+  if(L.ok){const mine=L.pts.filter(p=>p.run===sm.id),sq=mine.reduce((a,p)=>a+p.q,0);
+    if(sq>0){bAct=mine.reduce((a,p)=>a+p.q*(p.y-L.a*p.p),0)/sq;fhAct=(lt-bAct)/L.a}}
+  const fh=L.ok?(lt-L.b)/L.a:null;
+  tab.textContent=lineText(L,ftp,lt)+'\n\n'+(fhAct!=null?`FTP_HR (Einheit) ${Math.round(fhAct)} W (b ${bAct.toFixed(1)}, a der Geraden; nur Anzeige, ohne Wirkung)`:'FTP_HR (Einheit): –')
+    +`\nDieser Einheit: ${me.points.length} Blöcke, Taus ${me.taus?`hoch ${me.taus.up} s, runter ${me.taus.down} s, δ ${me.taus.delta} bpm`:'–'}`;
+  const o={ftp,lt,own:sm.id,bAct,sel:null},redraw=()=>drawLineChart(cv,L,o);
+  bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
+  own.querySelector('.addrow').append(h('button',{type:'button',class:'btn',onclick:()=>{
+    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
+    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
+  redraw();
+}
+/* FTP-Seite (Schritt 5, erster Teil): Gerade HR_ss(P) über alle Aktivitäten bis jetzt, Punkte wählbar */
+V.ftp={enter(){ftpPage()},redraw(){}};
+async function ftpPage(){
+  const host=$('#ftp-body');host.replaceChildren();
+  const cv=h('canvas',{style:'width:100%;height:230px;display:block'}),pk=h('pre',{class:'plog'},'Punkt antippen für Details'),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
+  host.append(h('div',{class:'sub'},'HR_ss(P)-Gerade'),h('div',{class:'glass pad'},cv,pk,tab));
+  let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
+  const names=await runNames();
+  if(cur()!=='ftp')return;
+  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp);
+  tab.textContent=lineText(L,ftp,lt);
+  const o={ftp,lt,own:null,bAct:null,sel:null},redraw=()=>drawLineChart(cv,L,o);
+  bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
+  redraw();
 }
 /* ───────── Einstellungen ───────── */
 V.setp={enter(p){
@@ -3742,6 +3797,7 @@ function buildSettings(){
   sec('sich','Sicherung','lock',[[h('div',{class:'hint',style:'margin-top:0'},'Speichert alle Programme, Kategorien, Einstellungen und das Logbuch als Datei im Download-Ordner.'),
       h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>exportAll()},'Exportieren'),h('button',{class:'btn',onclick:()=>$('#bfile').click()},'Importieren'))]]);
   if(devMode()){
+    SETSEC.ftppage={title:'FTP: Gerade HR_ss(P)',icon:'sliders',groups:[]};
     ftpRows.length=0;
     const prog=h('div',{class:'hint',style:'margin-top:0'}),plog=h('pre',{class:'plog'});
     const paint=()=>{
@@ -3766,11 +3822,11 @@ function buildSettings(){
         plog]},...gs]);
     paint();if(!FtpCalc.last)kvGet('ftp_state').then(v=>{if(v&&!FtpCalc.last){FtpCalc.last=v;paint()}});
   }
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftpparams']]]:[])];
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
-    return h('button',{type:'button',class:'setrow',onclick:()=>go('setp',{key:k})},h('span',{class:'si2',html:I(d.icon,24)}),h('span',{},d.title),h('span',{class:'ch',html:I('chevr',18)}));
+    return h('button',{type:'button',class:'setrow',onclick:()=>k==='ftppage'?go('ftp'):go('setp',{key:k})},h('span',{class:'si2',html:I(d.icon,24)}),h('span',{},d.title),h('span',{class:'ch',html:I('chevr',18)}));
   }))));
   if(Cloud.name())body.append(h('div',{style:'margin-top:22px;display:flex'},h('button',{type:'button',class:'btn danger',onclick:()=>Cloud.logout()},'Abmelden')));
 }
