@@ -3014,12 +3014,15 @@ const FTP_PARAMS=[];
   g='HR-Modell';
   P(g,'tau_lag_up_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_lag_down_grid_s',[20,30,45,60,75,90],'s',false,true);P(g,'drift_max_bpm',15,'bpm');P(g,'level_tol_pct',20,'%');P(g,'drift_long_block_min',15,'min');
   P(g,'drift_fit_min_block_min',20,'min');P(g,'drift_fit_min_span_min',15,'min');
-  P(g,'drift_default_bpm',0,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
-  P(g,'h_ss_se_max_bpm',4,'bpm');P(g,'quality_ref_min',6,'min');
-  P(g,'hr_store_range_pct',[40,120],'%');P(g,'hr_fit_range_pct',[55,100],'%');
+  P(g,'drift_default_bpm',10,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
+  P(g,'h_ss_se_max_bpm',1,'bpm');P(g,'quality_ref_min',6,'min');
+  P(g,'hr_store_range_pct',[30,140],'%');P(g,'hr_fit_range_pct',[40,120],'%');
   g='Gerade';
   P(g,'tau_weight_grid_days',[14,21,28,42,56,84],'Tage',false,true);
   P(g,'line_min_blocks',30);P(g,'line_min_days',7,'Tage');P(g,'line_min_span_pct',50,'%');P(g,'line_fallback_factor',0.25);P(g,'line_age_factor',2);P(g,'line_slope_se_max_pct',30,'%');
+  P(g,'w_q_exp',0.5);P(g,'se_s0_bpm',0.3,'bpm');P(g,'point_count_exp',0.6);P(g,'sigma_u_bpm',2.5,'bpm');P(g,'sigma_e_min_bpm',1,'bpm');
+  P(g,'near_bonus',0.5);P(g,'near_width_pct',15,'%');P(g,'near_max_pct',110,'%');P(g,'line_b_ref_bpm',100,'bpm');P(g,'a_min_factor',0.5);P(g,'a_max_factor',1.5);
+  P(g,'recovery_window_min',10,'min');P(g,'recovery_recent_min',5,'min');P(g,'recovery_pow',4);P(g,'recovery_integral_min',8);P(g,'recovery_max_pct',75,'%');P(g,'recovery_weight',0.25);
   g='Schranken';
   P(g,'bound_durations_min',[3,4,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.14,0.08,0.04,0.02,0,0.04]);
   P(g,'bound_g_lower_per_week',0.01);P(g,'bound_d_upper_extra',0.03);P(g,'bound_g_upper_per_week',0.015);P(g,'bound_max_age_weeks',26,'Wochen');
@@ -3130,7 +3133,10 @@ const FtpCalc={
         const L=(day,step,input,result)=>{if(log.length<5000)log.push({t:Date.now(),day,step,input,result})};
         L(null,'start',{reason:why,runs:runs.length,days:days.length},null);
         const pm={};let np=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
-        for(const r of runs){try{const rec=await runGet(r.id,true);if(rec&&rec.rows&&rec.rows.length){pm[r.id]=ftpPoints(r,rec.rows);np+=pm[r.id].points.length}}catch(e){}await new Promise(q=>setTimeout(q,0))}
+        for(const r of runs){try{const rec=await runGet(r.id,true);if(rec&&rec.rows&&rec.rows.length)pm[r.id]=ftpPoints(r,rec.rows)}catch(e){}await new Promise(q=>setTimeout(q,0))}
+        const dMed=ftpDeltaMedian(pm);   // Aktivitäten ohne angepasstes δ bekommen den Median der anderen
+        if(dMed!=null)for(const r of runs){const x=pm[r.id];if(x&&x.taus&&!x.taus.fitted){try{const rec=await runGet(r.id,true);pm[r.id]=ftpPoints(r,rec.rows,dMed)}catch(e){}}}
+        Object.values(pm).forEach(x=>{np+=x.points.length});
         await kvPut('ftp_points',{built_at:Date.now(),points:pm});L(null,'points',{runs:Object.keys(pm).length,points:np},'gespeichert');
         let st={d:null},aborted=false;   // D_A kommt in Schritt 6
         for(let i=0;i<days.length;i++){
@@ -3282,8 +3288,8 @@ function ftpBlocks(rows){
    Umgestellt: HR − HR_start·E − k·ΔP·(1−E) = H_g·(1−E) + δ·(g(t) − g(t0)·E) mit E = e^(−(t−t0)/τ_lag): linear in H_g (je Stufe) und δ.
    Je Gitterpunkt (τ_lag hoch, τ_lag runter) kleinste Quadrate über alle unmaskierten Sekunden; kleinste Fehlerquadratsumme gewinnt.
    δ wird nur angepasst, wenn genug Daten da sind und mindestens eine Stufe aus 2 Blöcken besteht oder ein Block mindestens drift_long_block_min lang ist (dort steigt die HR bei konstanter Leistung sichtbar; sonst sind δ und H_g nicht trennbar). */
-function ftpFit(R){
-  const P=ftpParam,{blocks,mask,T,H}=R,n=T.length,t00=T[0],k=P('hr_per_watt');
+function ftpFit(R,opt={}){
+  const P=ftpParam,{blocks,mask,T,H,W:PW,PA}=R,n=T.length,t00=T[0],k=P('hr_per_watt');
   const ok=blocks.filter(b=>b.state==='ok'&&b.hrStart!=null);
   const out={blocks:ok,grid:[],best:null,drift:false,levels:0,curve:new Array(n).fill(null)};
   R.fit=out;
@@ -3297,7 +3303,7 @@ function ftpFit(R){
     return{b,dt,ta,hr,ta0:b.t0-t00,down:b.dP!=null&&b.dP<0}});
   const used=ok.reduce((a,b)=>a+b.dur,0),span=T[ok[ok.length-1].e]-ok[0].t0;
   out.drift=used>=P('drift_fit_min_block_min')*60&&span>=P('drift_fit_min_span_min')*60&&(lv.some(L=>L.bl.length>1)||ok.some(b=>b.dur>=P('drift_long_block_min')*60));
-  const td=P('drift_default_tau_min'),dMax=P('drift_max_bpm'),d0=P('drift_default_bpm'),g=t=>1-Math.exp(-t/(td*60));
+  const td=P('drift_default_tau_min'),dMax=P('drift_max_bpm'),d0=opt.dDefault!=null?opt.dDefault:P('drift_default_bpm'),g=t=>1-Math.exp(-t/(td*60));
   const evalAt=(tu,tdn)=>{
     const G=lv.map(()=>({Saa:0,Say:0,Sac:0,Scc:0,Scy:0,Syy:0,N:0}));
     D.forEach(o=>{const q=G[o.b.level-1],tl=o.down?tdn:tu,g0=g(o.ta0);
@@ -3316,6 +3322,11 @@ function ftpFit(R){
   ok.forEach(b=>{
     const q=best.G[b.level-1],nb=D.find(o=>o.b===b).dt.length,tl=b.dP!=null&&b.dP<0?best.tdn:best.tu;
     b.hss=q.H+k*b.dPl;b.se=sigma/Math.sqrt(q.Saa);b.nFit=nb;b.tauLag=tl;
+    /* Erholung nach hoher Last: Integral von (P/FTP)^pow über die letzten recovery_window_min (die letzten recovery_recent_min doppelt) > recovery_integral_min und Block unter recovery_max_pct % FTP */
+    b.recov=false;b.recovI=null;
+    if(opt.ftp){let I=0;const win=P('recovery_window_min')*60,rec=P('recovery_recent_min')*60,pw=P('recovery_pow');
+      for(let x=b.s-1;x>=0&&T[x]>=b.t0-win;x--){if(PA[x]||PW[x]==null)continue;I+=Math.pow(PW[x]/opt.ftp,pw)/60*(T[x]>=b.t0-rec?2:1)}
+      b.recovI=I;b.recov=I>P('recovery_integral_min')&&b.p<P('recovery_max_pct')/100*opt.ftp}
     b.q=Math.min(1,nb/60/P('quality_ref_min'))*(1-b.maskFrac);
     if(b.se>P('h_ss_se_max_bpm')){b.state='dropped';b.reason='SE über '+P('h_ss_se_max_bpm')+' bpm'}
     const g0=g(b.t0-t00);
@@ -3325,41 +3336,72 @@ function ftpFit(R){
 }
 /* ───────── FTP-Modell V5, Schritt 3c: Punktespeicher und Gerade HR_ss,d(P) (Entwicklungsmodus) ───────── */
 const dayKey=ms=>new Date(ms).toLocaleDateString('sv-SE');
-/* Block-Punkte einer Aktivität (Blöcke von hr_store_range_pct der FTP, nur gültige) samt Taus; Speicher: kv 'ftp_points' = {built_at, points:{Aktivitäts-ID: …}} */
-function ftpPoints(run,rows){
-  const R=ftpBlocks(rows),F=ftpFit(R),ftp=run.ftp||S.settings.ftp,[lo,hi]=ftpParam('hr_store_range_pct');
+/* Block-Punkte einer Aktivität (Blöcke von hr_store_range_pct der FTP, nur gültige) samt Taus und Erholungsmarke; Speicher: kv 'ftp_points' = {built_at, points:{Aktivitäts-ID: …}} */
+function ftpPoints(run,rows,dDefault){
+  const ftp=run.ftp||S.settings.ftp,R=ftpBlocks(rows),F=ftpFit(R,{ftp,dDefault}),[lo,hi]=ftpParam('hr_store_range_pct');
   const pts=R.blocks.filter(b=>b.state==='ok'&&b.hss!=null&&b.p/ftp*100>=lo&&b.p/ftp*100<=hi)
-    .map(b=>({nr:b.nr,t0:b.t0-R.T[0],p:b.p,hss:+b.hss.toFixed(2),se:+b.se.toFixed(3),q:+b.q.toFixed(3),level:b.level,tau:b.tauLag}));
+    .map(b=>({nr:b.nr,t0:b.t0-R.T[0],p:b.p,hss:+b.hss.toFixed(2),se:+b.se.toFixed(3),q:+b.q.toFixed(3),level:b.level,tau:b.tauLag,recov:!!b.recov}));
   return{id:run.id,start:run.start,ftp,taus:F.best?{up:F.best.tauUp,down:F.best.tauDown,drift_min:F.best.tauDrift,delta:+F.best.delta.toFixed(2),fitted:F.drift}:null,points:pts};
 }
-/* Gerade HR_ss,d(P) = a·P + b zum Zeitpunkt dMs aus den Punkten aller Aktivitäten bis dahin.
-   Punkte: 55–100 % der FTP (ftpNow). Gewicht w = q·exp(−Alter/τ). τ = kleinster Wert des Gitters, bei dem Punkte bis Alter 2·τ mindestens line_min_blocks Blöcke,
-   line_min_days Tage und line_min_span_pct % FTP Leistungsspanne haben. Gewichtete kleinste Quadrate; SE(a) aus der gewichteten Reststreuung (Gewichte auf Mittel 1 normiert,
-   Freiheitsgrade n−2). Gültig nur bei a > 0 und SE(a) < line_slope_se_max_pct % von a. */
-function ftpLine(runs,dMs,ftpNow){
-  const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),pts=[];
+/* Standardwert für δ: Median der angepassten δ aller Aktivitäten (null, solange keine da ist -> Parameter drift_default_bpm) */
+function ftpDeltaMedian(map){
+  const v=Object.values(map||{}).filter(r=>r.taus&&r.taus.fitted).map(r=>r.taus.delta).sort((x,y)=>x-y);
+  return v.length?(v.length%2?v[v.length>>1]:(v[v.length/2-1]+v[v.length/2])/2):null;
+}
+/* Gemischtes Modell mit Huber-Gewichten: y = a·P + b + u_Aktivität. u hat die Streuung sigma_u_bpm (Tagesform); Kovarianz je Aktivität = σe²·diag(1/w) + σu²·11ᵀ (Sherman-Morrison).
+   Aktivitäten mit nur einem Leistungsbereich fließen so schwächer in a ein, aber normal in b. σe aus dem Median der Abweichungen (mindestens sigma_e_min_bpm). */
+function ftpMixedFit(L){
+  const P=ftpParam,su2=P('sigma_u_bpm')**2,eMin=P('sigma_e_min_bpm'),by={};
+  L.forEach(p=>{p.rob=1;(by[p.run]=by[p.run]||[]).push(p)});
+  const G=Object.values(by);let sig=Math.max(eMin,1.5),sol=null;
+  for(let it=0;it<15;it++){
+    let S00=0,S01=0,S11=0,T0=0,T1=0;
+    G.forEach(g=>{let sa=0,sx=0,sy=0;
+      g.forEach(p=>{const A=p.w*p.rob/(sig*sig);sa+=A;sx+=A*p.p;sy+=A*p.y;S00+=A*p.p*p.p;S01+=A*p.p;S11+=A;T0+=A*p.p*p.y;T1+=A*p.y});
+      const k=su2/(1+su2*sa);S00-=k*sx*sx;S01-=k*sx*sa;S11-=k*sa*sa;T0-=k*sx*sy;T1-=k*sa*sy});
+    const det=S00*S11-S01*S01;if(!(det>1e-12))return null;
+    const a=(S11*T0-S01*T1)/det,b=(S00*T1-S01*T0)/det;sol={a,b,seA:Math.sqrt(S11/det),seB:Math.sqrt(S00/det)};
+    const eps=[];
+    G.forEach(g=>{let sa=0,sr=0;g.forEach(p=>{const A=p.w*p.rob/(sig*sig);p.r=p.y-a*p.p-b;sa+=A;sr+=A*p.r});
+      const u=su2*sr/(1+su2*sa);g.forEach(p=>{p.e=p.r-u;eps.push(Math.abs(p.e)*Math.sqrt(p.w))})});
+    const med=eps.slice().sort((x,y)=>x-y)[eps.length>>1];sig=Math.max(eMin,1.4826*med);
+    L.forEach(p=>{const z=Math.abs(p.e)*Math.sqrt(p.w);p.rob=z>1.345*sig?1.345*sig/z:1});
+  }
+  sol.sigma=sig;return sol;
+}
+/* Gerade HR_ss,d(P) = a·P + b zum Zeitpunkt dMs aus den Punkten aller Aktivitäten bis dahin (lt = LTHR für die Plausibilitätsgrenze von a).
+   Punkte im Bereich hr_fit_range_pct der FTP (ftpNow). τ = kleinster Wert des Gitters, bei dem Blöcke bis Alter line_age_factor·τ mindestens line_min_blocks Blöcke, line_min_days Tage und
+   line_min_span_pct % FTP Spanne haben; sonst Rückfall (line_fallback_factor). Gewichte: Block s = q^w_q_exp · 1/√(1+(SE/se_s0)²) · (Erholung: recovery_weight);
+   je Aktivität und Leistungsstufe ein Punkt mit Gewicht (Σs)^point_count_exp, mal 1/(1+Alter/τ), mal Bonus nahe der FTP (nur bis near_max_pct). Fit: gemischtes Modell + Huber.
+   Gültig nur bei a zwischen a_min_factor und a_max_factor mal a_ref = (LTHR − line_b_ref_bpm)/FTP und SE(a) < line_slope_se_max_pct % von a. */
+function ftpLine(runs,dMs,ftpNow,lt){
+  const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),bl=[];
   runs.forEach(r=>{if(r.start>dMs)return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
-    if(pc>=lo&&pc<=hi)pts.push({p:p.p,y:p.hss,q:p.q,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
-  const out={ok:false,reason:'',rows:[],pts,tau:null};
+    if(pc>=lo&&pc<=hi)bl.push({p:p.p,y:p.hss,q:p.q,se:p.se,rec:!!p.recov,level:p.level,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
+  const out={ok:false,reason:'',rows:[],pts:[],tau:null,nBlocks:bl.length};
   for(const tau of P('tau_weight_grid_days')){
-    const sub=pts.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
+    const sub=bl.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
     const span=sub.length?(Math.max(...sub.map(p=>p.p))-Math.min(...sub.map(p=>p.p)))/ftpNow*100:0;
     const ok=sub.length>=P('line_min_blocks')&&days>=P('line_min_days')&&span>=P('line_min_span_pct');
     out.rows.push({tau,n:sub.length,days,span,ok});if(ok&&out.tau==null)out.tau=tau;
   }
-  if(out.tau==null){   // Rückfall: größtes τ, wenn alle drei Mindestwerte zu line_fallback_factor erfüllt sind; Ergebnis gilt als „eingeschränkt“
+  if(out.tau==null){
     const f=P('line_fallback_factor'),r=out.rows[out.rows.length-1];
     if(r&&r.n>=f*P('line_min_blocks')&&r.days>=f*P('line_min_days')&&r.span>=f*P('line_min_span_pct')){out.tau=Math.max(...P('tau_weight_grid_days'));out.reduced=true}
     else{out.reason='zu wenig Daten: auch τ = '+Math.max(...P('tau_weight_grid_days'))+' Tage und '+Math.round(f*100)+' % der Mindestwerte reichen nicht';return out}
   }
-  pts.forEach(p=>{p.w=p.q*Math.exp(-p.age/out.tau)});
-  const n=pts.length,sw=pts.reduce((a,p)=>a+p.w,0);if(!(sw>0)){out.reason='alle Gewichte 0';return out}
-  const m=sw/n,W=pts.map(p=>p.w/m),xb=pts.reduce((a,p,i)=>a+W[i]*p.p,0)/n,yb=pts.reduce((a,p,i)=>a+W[i]*p.y,0)/n;
-  const sxx=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)**2,0),sxy=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)*(p.y-yb),0);
-  if(!(sxx>0)){out.reason='keine Leistungsspanne';return out}
-  const a=sxy/sxx,b=yb-a*xb,rss=pts.reduce((s2,p,i)=>s2+W[i]*(p.y-a*p.p-b)**2,0),se=Math.sqrt(rss/Math.max(1,n-2)/sxx);
-  Object.assign(out,{a,b,seA:se,sePct:a>0?se/a*100:null,n,sigma:Math.sqrt(rss/Math.max(1,n-2))});
-  if(!(a>0)){out.reason='Steigung a ≤ 0';return out}
+  const lv={};
+  bl.forEach(p=>{p.s=Math.pow(Math.max(p.q,1e-6),P('w_q_exp'))/Math.sqrt(1+(p.se/P('se_s0_bpm'))**2)*(p.rec?P('recovery_weight'):1);
+    const k=p.run+'|'+p.level,L=lv[k]=lv[k]||{run:p.run,start:p.start,age:p.age,day:p.day,S:0,sp:0,sy:0,nrs:[],rec:0,q:0};
+    L.S+=p.s;L.sp+=p.s*p.p;L.sy+=p.s*p.y;L.nrs.push(p.nr);L.rec+=p.rec?1:0;L.q+=p.q});
+  out.pts=Object.values(lv).map(L=>{const pm=L.sp/L.S,near=pm<=P('near_max_pct')/100*ftpNow?1+P('near_bonus')*Math.exp(-(((pm-ftpNow)/(P('near_width_pct')/100*ftpNow))**2)):1;
+    return{run:L.run,start:L.start,age:L.age,day:L.day,p:pm,y:L.sy/L.S,n:L.nrs.length,nr:L.nrs.join(','),rec:L.rec,q:L.q/L.nrs.length,
+      w:Math.pow(L.S,P('point_count_exp'))/(1+L.age/out.tau)*near}});
+  const f=ftpMixedFit(out.pts);if(!f){out.reason='keine Leistungsspanne';return out}
+  const aRef=(lt-P('line_b_ref_bpm'))/ftpNow;
+  Object.assign(out,{a:f.a,b:f.b,seA:f.seA,sePct:f.a>0?f.seA/f.a*100:null,n:out.pts.length,sigma:f.sigma,aRef});
+  if(!(f.a>0)){out.reason='Steigung a ≤ 0';return out}
+  if(f.a<P('a_min_factor')*aRef||f.a>P('a_max_factor')*aRef){out.reason=`a = ${f.a.toFixed(3)} außerhalb ${(P('a_min_factor')*aRef).toFixed(2)}–${(P('a_max_factor')*aRef).toFixed(2)} bpm/W (nach LTHR)`;return out}
   if(out.sePct>=P('line_slope_se_max_pct')){out.reason='SE(a) = '+out.sePct.toFixed(0)+' % von a, erlaubt unter '+P('line_slope_se_max_pct')+' %';return out}
   out.ok=true;return out;
 }
@@ -3449,13 +3491,13 @@ function pickText(pt,L,names){
   if(!pt)return 'Punkt antippen für Details';
   const r=names[pt.run]||{},sw=L.pts.reduce((a,p)=>a+(p.w||0),0);
   return [`P ${Math.round(pt.p)} W · HR_ss ${pt.y.toFixed(1)} bpm`,
-    `Aktivität: ${r.name||pt.run}, ${new Date(pt.start).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}, Block ${pt.nr}`,
-    `Alter ${pt.age.toFixed(1)} Tage · Qualität q ${pt.q.toFixed(2)} · Gewicht ${pt.w==null?'–':pt.w.toFixed(3)+' ('+(sw>0?(pt.w/sw*100).toFixed(1):'0')+' % der Summe)'}`].join('\n');
+    `Aktivität: ${r.name||pt.run}, ${new Date(pt.start).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}, ${pt.n>1?'Blöcke':'Block'} ${pt.nr}`,
+    `Alter ${pt.age.toFixed(1)} Tage · mittlere Qualität q ${pt.q.toFixed(2)}${pt.rec?' · '+pt.rec+' Erholungsblock/-blöcke':''} · Gewicht ${pt.w==null?'–':pt.w.toFixed(3)+' ('+(sw>0?(pt.w/sw*100).toFixed(1):'0')+' % der Summe)'}`].join('\n');
 }
 /* Textblock zur Geraden (gemeinsam) */
 function lineText(L,ftp,lt){
   const pad=(v,k)=>String(v).padEnd(k),fh=L.ok?(lt-L.b)/L.a:null;
-  return [L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage${L.reduced?', eingeschränkt: nur '+Math.round(ftpParam('line_fallback_factor')*100)+' % der Mindestwerte':''}, ${L.n} Blöcke, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
+  return [L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage${L.reduced?', eingeschränkt: nur '+Math.round(ftpParam('line_fallback_factor')*100)+' % der Mindestwerte':''}, ${L.nBlocks} Blöcke in ${L.n} Punkten, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
     `LTHR ${lt} bpm, FTP ${Math.round(ftp)} W`+(L.ok?`, FTP_HR (Gerade) ${Math.round(fh)} W (${fh>=ftp?'+':''}${Math.round(fh-ftp)} W)`:''),
     '','τ in Tagen  Blöcke (Alter ≤ 2τ)  Tage  Spanne %FTP  erfüllt',
     ...L.rows.map(r=>pad(r.tau,12)+pad(r.n,21)+pad(r.days,6)+pad(r.span.toFixed(0),13)+(r.ok?(r.tau===L.tau?'ja, gewählt':'ja'):'nein'))].join('\n');
@@ -3468,19 +3510,19 @@ async function ftpLineCard(host,sm,rows){
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
   const names=await runNames();
   if(!own.isConnected)return;
-  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows),runs=[...others,me];
-  const ftp=S.settings.ftp,L=ftpLine(runs,sm.start,ftp),lt=lthr();
+  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows,ftpDeltaMedian(st&&st.points)),runs=[...others,me];
+  const ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,sm.start,ftp,lt);
   let bAct=null,fhAct=null;
-  if(L.ok){const mine=L.pts.filter(p=>p.run===sm.id),sq=mine.reduce((a,p)=>a+p.q,0);
-    if(sq>0){bAct=mine.reduce((a,p)=>a+p.q*(p.y-L.a*p.p),0)/sq;fhAct=(lt-bAct)/L.a}}
+  if(L.ok){const mine=L.pts.filter(p=>p.run===sm.id),sq=mine.reduce((a,p)=>a+p.w,0);
+    if(sq>0){bAct=mine.reduce((a,p)=>a+p.w*(p.y-L.a*p.p),0)/sq;fhAct=(lt-bAct)/L.a}}
   const fh=L.ok?(lt-L.b)/L.a:null;
   tab.textContent=lineText(L,ftp,lt)+'\n\n'+(fhAct!=null?`FTP_HR (Einheit) ${Math.round(fhAct)} W (b ${bAct.toFixed(1)}, a der Geraden; nur Anzeige, ohne Wirkung)`:'FTP_HR (Einheit): –')
     +`\nDieser Einheit: ${me.points.length} Blöcke, Taus ${me.taus?`hoch ${me.taus.up} s, runter ${me.taus.down} s, δ ${me.taus.delta} bpm`:'–'}`;
   const o={ftp,lt,own:sm.id,bAct,sel:null},redraw=()=>drawLineChart(cv,L,o);
   bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
   own.querySelector('.addrow').append(h('button',{type:'button',class:'btn',onclick:()=>{
-    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
-    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
+    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',p.recov?1:0,r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
+    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,recovery,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points-'+new Date().toISOString().slice(0,10)+'.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
   redraw();
 }
 /* FTP-Seite (Schritt 5, erster Teil): Gerade HR_ss(P) über alle Aktivitäten bis jetzt, Punkte wählbar */
@@ -3492,7 +3534,7 @@ async function ftpPage(){
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
   const names=await runNames();
   if(cur()!=='ftp')return;
-  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp);
+  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp,lt);
   tab.textContent=lineText(L,ftp,lt);
   const o={ftp,lt,own:null,bAct:null,sel:null},redraw=()=>drawLineChart(cv,L,o);
   bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
