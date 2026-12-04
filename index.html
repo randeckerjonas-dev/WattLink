@@ -541,6 +541,21 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .reg h1{font-size:30px;font-weight:200;letter-spacing:.3px;margin:0 0 6px}
 .reg .glass{margin-top:16px}
 .btn:disabled{opacity:.45}
+.ledl{display:flex;align-items:center;gap:12px;padding:7px 0;font-size:14px;line-height:1.35}
+.ledl i{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid rgba(120,120,140,.35);display:grid;place-items:center}
+.ledl i b{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 9px var(--c)}
+.ledl i.lb b{animation:ledB 3s ease-in-out infinite}.ledl i.lk b{animation:ledK 1s steps(1) infinite}.ledl i.lf b{animation:ledK .12s steps(1) infinite}
+.ledl i.lp b{animation:ledP 3s steps(1) infinite}.ledl i.lh b{animation:ledH .85s ease-out infinite}.ledl i.lw b{opacity:.45}
+.ledl i.ld b{animation:ledD 2s steps(1) infinite}.ledl i.l3 b{animation:led3 3s steps(1) infinite}
+.ledl i.lst b{animation:ledS 3s steps(1) infinite}.ledl i.lrw b{animation:ledRW .25s steps(1) infinite}
+@keyframes ledB{0%,100%{opacity:.12}50%{opacity:1}}
+@keyframes ledK{0%{opacity:1}40%{opacity:.08}}
+@keyframes ledP{0%{opacity:1}5%{opacity:.08}}
+@keyframes ledH{0%{opacity:.15}8%{opacity:1}100%{opacity:.15}}
+@keyframes ledD{0%{opacity:1}6%{opacity:.08}12%{opacity:1}18%{opacity:.08}}
+@keyframes led3{0%{opacity:1}5%{opacity:.08}10%{opacity:1}15%{opacity:.08}20%{opacity:1}25%{opacity:.08}}
+@keyframes ledS{0%{background:#ff3b3b;box-shadow:0 0 9px #ff3b3b}33.3%{background:#22d36b;box-shadow:0 0 9px #22d36b}66.6%{background:#3b6bff;box-shadow:0 0 9px #3b6bff}}
+@keyframes ledRW{0%{background:#ff3b3b;box-shadow:0 0 9px #ff3b3b}50%{background:#fff;box-shadow:0 0 9px #fff}}
 .plog{font:11.5px ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--ink2);margin:8px 0 0}
 .prow.mod .fi{box-shadow:0 0 0 2px rgba(var(--a2r),.35)}
 </style>
@@ -560,6 +575,8 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
       <button class="pill glass" id="conn" aria-label="ESP"><span class="dot"></span><span data-i="chip" data-s="26"></span><span id="conn-t" class="pt" hidden></span></button>
       <button class="pill glass" id="hrconn" aria-label="Brustgurt"><span class="dot"></span><span data-i="strap" data-s="30"></span><span id="hrconn-t" class="pt"></span></button>
       <button class="pill glass" id="trconn" aria-label="Heimtrainer"><span class="dot"></span><span data-i="bike" data-s="29"></span><span id="trconn-t" class="pt" hidden></span></button>
+      <button class="pill glass" id="wconn" aria-label="Uhr" hidden><span class="dot"></span><span data-i="watch" data-s="26"></span></button>
+      <button class="pill glass" id="mwconn" aria-label="MyWhoosh" hidden><span class="dot"></span><span data-i="pc" data-s="26"></span></button>
     </div>
     <div class="scroll" id="home-body"></div>
     <div class="fabs abovenav">
@@ -792,6 +809,8 @@ const PATHS={
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
   trophy:'<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.8 3.9M16 6h2.5a2.5 2.5 0 0 1-2.8 3.9M12 13.2V17M8.5 20h7M10 17h4"/>',
   layers:'<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12.2L12 16.7l8.5-4.5M3.5 16.2L12 20.7l8.5-4.5"/>',
+  pc:'<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/>',
+  watch:'<rect x="6.5" y="6.5" width="11" height="11" rx="3"/><path d="M9 6.5l.6-3.5h4.8l.6 3.5M9 17.5l.6 3.5h4.8l.6-3.5M12 9.5V12l1.8 1.2"/>',
   clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
   log:'<path d="M6 4h11a1 1 0 0 1 1 1v15H7a1 1 0 0 1-1-1V4zM6 17h12M9.5 8h5M9.5 11.5h5"/>',
   ramp:'<path d="M4 18l16-10"/>',
@@ -1638,13 +1657,20 @@ const soon=()=>toast('Kommt bald');
                  "GET\n"          aktuelle Einstellung am Heimtrainer abfragen
    ESP → Handy:  "DATA <watt> <rpm> <hf> <Nr>\n"  (Messwerte, ~1 Hz, Nr = laufende Nummer)
    Handy → ESP:  "BF <Nr>\n"     fehlende Werte ab Nr nachliefern (ESP-Ringpuffer 180 s) -> ESP → Handy: "B <Nr> <watt> <rpm> <hf>\n" 
-                 "SP <watt>\n"               (Antwort auf GET: am Trainer eingestellte Watt)       */
+                 "SP <watt>\n"               (Antwort auf GET: am Trainer eingestellte Watt)
+   Handy → ESP:  "LEDHB <0|1>\n"  Gurt-LED im Takt der Herzfrequenz
+   Handy → ESP:  "MWOPEN\n"  MyWhoosh-PC darf sich 1 min verbinden
+   ESP → Handy:  "WATCH <0|1>\n"  Uhr mit dem ESP verbunden (Leistung/HF abonniert)
+                 "MW <s> <m> <watt> <steigung>\n"  MyWhoosh: s 0 nicht verbunden/1 wartet/2 verbunden, m 0 nichts/1 Workout/2 Freie Fahrt, Steigung in 0,1 % */
 const Device={
   state:'off',mode:null,power:null,rpm:null,hr:null,active:false,lastSent:null,listeners:new Set(),
-  rxAt:0,strap:null,strapName:'',trainerOk:null,   // strap: null = unbekannt, 0 = Suche beendet, 1 = sucht, 2 = verbunden, 3 = verbunden ohne HF
+  rxAt:0,strap:null,strapName:'',trainerOk:null,watch:null,   // watch: null = keine Info, 0/1 = Uhr verbunden
+  // strap: null = unbekannt, 0 = Suche beendet, 1 = sucht, 2 = verbunden, 3 = verbunden ohne HF
   fresh(){return this.state==='on'&&performance.now()-this.rxAt<3500},
   filter(){return S.settings.hrFilter??'Polar'},
   sendFilter(){if(this.mode==='ble'&&this.state==='on')this._write(`HRF ${this.filter()}\n`)},
+  sendMwOpen(){if(this.mode==='ble'&&this.state==='on')this._write('MWOPEN\n')},
+  sendLed(){if(this.mode==='ble'&&this.state==='on')this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`)},
   emit(){this.listeners.forEach(f=>f(this))},
   async connect(){
     if(this.state!=='off')return;
@@ -1659,7 +1685,7 @@ const Device={
   disconnect(){
     clearInterval(this._simT);this._sim=null;
     try{this._dev&&this._dev.gatt.connected&&this._dev.gatt.disconnect()}catch(e){}
-    this.state='off';this.mode=null;this.power=this.rpm=this.hr=null;this.emit();
+    this.state='off';this.mode=null;this.power=this.rpm=this.hr=this.watch=this.mw=null;this.emit();
   },
   setPower(w){
     w=snap5(w);
@@ -1702,8 +1728,9 @@ const Device={
       let i;while((i=this._buf.indexOf('\n'))>=0){this._line(this._buf.slice(0,i).trim());this._buf=this._buf.slice(i+1)}
     });
     this._dev=dev;
-    this.strap=null;this.trainerOk=null;
+    this.strap=null;this.trainerOk=null;this.watch=null;
     this._write(`HRF ${this.filter()}\n`);   // gewünschten Gurt-Namen an den ESP melden
+    this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`);
   },
   _line(l){
     const p=l.split(/\s+/);
@@ -1714,8 +1741,11 @@ const Device={
     else if(p[0]==='B'&&this._seq!=null){const q=+p[1];if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
     else if(p[0]==='STAT'){this.trainerOk=p[1]==='1';this.strap=+p[2];this.strapName=p.slice(3).join(' ');this.emit()}
     else if(p[0]==='SP'&&this._spWait){const r=this._spWait;this._spWait=null;r(+p[1])}
+    else if(p[0]==='WATCH'){this.watch=+p[1];this.emit()}
+    else if(p[0]==='MW'){this.mw={s:+p[1],m:+p[2],w:+p[3],g:(+p[4]||0)/10};this.emit();mwApply()}
   },
-  _write(t){try{this._rx&&this._rx.writeValueWithoutResponse(new TextEncoder().encode(t))}catch(e){}}
+  /* Schreibvorgänge nacheinander, damit sich zwei Befehle direkt hintereinander nicht gegenseitig blockieren */
+  _write(t){const rx=this._rx;if(!rx)return;this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(new TextEncoder().encode(t))).catch(()=>{})}
 };
 function updConn(){
   const st=Device.state,p=$('#conn');
@@ -1723,6 +1753,35 @@ function updConn(){
   p.setAttribute('aria-label','ESP: '+(st==='on'?(Device.mode==='sim'?'Demo':'verbunden'):st==='connecting'?'verbindet':'nicht verbunden – tippen zum Verbinden'));
   const si=strapInfo();$('#hrconn').className='pill glass '+si.c;$('#hrconn-t').textContent=/bpm/.test(si.t)?si.t:'';
   const ti=trainerInfo();$('#trconn').className='pill glass '+ti.c;
+  const wc=$('#wconn');wc.hidden=!S.settings.watch;wc.className='pill glass '+watchInfo().c;
+  const mc=$('#mwconn');mc.hidden=!S.settings.mw;mc.className='pill glass '+mwInfo().c;
+}
+/* MyWhoosh am ESP (meldet der ESP per MW-Zeile); Tippen auf die Pille öffnet 1 min das Verbindungsfenster */
+function mwInfo(){
+  const D=Device,m=D.mw;
+  if(D.state!=='on')return{c:'',d:'ESP nicht verbunden'};
+  if(D.mode==='sim')return{c:'',d:'im Demo-Modus nicht verfügbar'};
+  if(!m)return{c:'',d:'keine Info vom ESP'};
+  if(m.s===2)return{c:'on',d:'verbunden'+(m.m===1?' · Workout '+m.w+' W':m.m===2?' · Freie Fahrt '+m.g.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' %':'')};
+  if(m.s===1)return{c:'busy',d:'wartet auf den PC'};
+  return{c:'',d:'nicht verbunden'};
+}
+/* MyWhoosh-Workout: Zielwatt an den Heimtrainer, solange in der App kein Programm läuft (ohne App regelt der ESP selbst) */
+let mwSent=null;
+function mwApply(){
+  const m=Device.mw;
+  if(Device.mode==='ble'&&Device.state==='on'&&m&&m.s===2&&m.m===1&&m.w>0&&!play.running){
+    if(mwSent!==m.w){mwSent=m.w;Device.setPower(m.w)}
+  }else mwSent=null;
+}
+/* Uhr als Leistungsmesser am ESP (meldet der ESP per WATCH-Zeile) */
+function watchInfo(){
+  const D=Device;
+  if(D.state!=='on')return{c:'',d:'ESP nicht verbunden'};
+  if(D.mode==='sim')return{c:'',d:'im Demo-Modus nicht verfügbar'};
+  if(D.watch===1)return{c:'on',d:'verbunden'};
+  if(D.watch===0)return{c:'',d:'nicht verbunden'};
+  return{c:'',d:'keine Info vom ESP'};
 }
 /* Status des Brustgurts (meldet der ESP per STAT-Zeile) */
 function strapInfo(){
@@ -2327,7 +2386,7 @@ V.play={
     play.dragT=null;$('#pl-info').style.display='none';
     Object.assign(play,{p,blocks:clone(c.blocks),total:c.total,i:-1,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:catColor(p),samples:{p:[],h:[]},hrs:[],last:performance.now()});
     if(!play.total){toast('Programm ist leer');play.running=false;history.back();return}
-    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null});
+    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false});
     $('#btn-skip').innerHTML=I(play.std?'flag':'skip',26);$('#btn-skip').setAttribute('aria-label',play.std?'Aufgeben':'Überspringen');$('#pl-warn').style.display='none';
     if(play.std==='hr'&&!Device.hr)toast('Ohne Brustgurt kann kein Maximalpuls bestimmt werden');
     try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
@@ -2380,6 +2439,10 @@ function tick(){
   autoPause();
   const now=performance.now(),dt=(now-play.last)/1000;play.last=now;
   if(!play.paused)play.elapsed+=dt;
+  if(!play.watchWarned&&play.elapsed>=60){   // Minute 1: Erinnerung, falls keine Uhr am ESP hängt (Aktivität sonst nicht auf der Uhr)
+    play.watchWarned=true;
+    if(S.settings.watch&&S.settings.watchRemind!==false&&Device.mode==='ble'&&Device.state==='on'&&Device.watch!==1){toast('Keine Uhr verbunden');beep(440,.2);vib([120,80,120])}
+  }
   if(play.std&&!play.gaveUp){
     extendOpen();
     const bb=play.blocks[blockIndexAt(play.blocks,play.elapsed)];
@@ -3014,12 +3077,15 @@ const FTP_PARAMS=[];
   g='HR-Modell';
   P(g,'tau_lag_up_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_lag_down_grid_s',[20,30,45,60,75,90],'s',false,true);P(g,'drift_max_bpm',15,'bpm');P(g,'level_tol_pct',20,'%');P(g,'drift_long_block_min',15,'min');
   P(g,'drift_fit_min_block_min',20,'min');P(g,'drift_fit_min_span_min',15,'min');
-  P(g,'drift_default_bpm',0,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
-  P(g,'h_ss_se_max_bpm',4,'bpm');P(g,'quality_ref_min',6,'min');
-  P(g,'hr_store_range_pct',[40,120],'%');P(g,'hr_fit_range_pct',[55,100],'%');
+  P(g,'drift_default_bpm',10,'bpm',true);P(g,'drift_default_tau_min',20,'min',true);P(g,'drift_history_count',10);
+  P(g,'h_ss_se_max_bpm',1,'bpm');P(g,'quality_ref_min',6,'min');
+  P(g,'hr_store_range_pct',[30,140],'%');P(g,'hr_fit_range_pct',[40,120],'%');
   g='Gerade';
   P(g,'tau_weight_grid_days',[14,21,28,42,56,84],'Tage',false,true);
   P(g,'line_min_blocks',30);P(g,'line_min_days',7,'Tage');P(g,'line_min_span_pct',50,'%');P(g,'line_fallback_factor',0.25);P(g,'line_age_factor',2);P(g,'line_slope_se_max_pct',30,'%');
+  P(g,'w_q_exp',0.5);P(g,'se_s0_bpm',0.3,'bpm');P(g,'point_count_exp',0.6);P(g,'sigma_u_bpm',2.5,'bpm');P(g,'sigma_e_min_bpm',1,'bpm');
+  P(g,'near_bonus',0.5);P(g,'near_width_pct',15,'%');P(g,'near_max_pct',110,'%');P(g,'line_b_ref_bpm',100,'bpm');P(g,'a_min_factor',0.5);P(g,'a_max_factor',1.5);
+  P(g,'recovery_window_min',10,'min');P(g,'recovery_recent_min',5,'min');P(g,'recovery_pow',4);P(g,'recovery_integral_min',8);P(g,'recovery_max_pct',75,'%');P(g,'recovery_weight',0.25);
   g='Schranken';
   P(g,'bound_durations_min',[3,4,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.14,0.08,0.04,0.02,0,0.04]);
   P(g,'bound_g_lower_per_week',0.01);P(g,'bound_d_upper_extra',0.03);P(g,'bound_g_upper_per_week',0.015);P(g,'bound_max_age_weeks',26,'Wochen');
@@ -3129,9 +3195,12 @@ const FtpCalc={
         const days=[...byDay.keys()],log=[],out=[];
         const L=(day,step,input,result)=>{if(log.length<5000)log.push({t:Date.now(),day,step,input,result})};
         L(null,'start',{reason:why,runs:runs.length,days:days.length},null);
-        const pm={};let np=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
-        for(const r of runs){try{const rec=await runGet(r.id,true);if(rec&&rec.rows&&rec.rows.length){pm[r.id]=ftpPoints(r,rec.rows);np+=pm[r.id].points.length}}catch(e){}await new Promise(q=>setTimeout(q,0))}
-        await kvPut('ftp_points',{built_at:Date.now(),points:pm});L(null,'points',{runs:Object.keys(pm).length,points:np},'gespeichert');
+        const pm={};let np=0,miss=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
+        for(const r of runs){try{const rec=await runGet(r.id);if(rec&&rec.rows&&rec.rows.length)pm[r.id]=ftpPoints(r,rec.rows);else miss++}catch(e){}await new Promise(q=>setTimeout(q,0))}
+        const dMed=ftpDeltaMedian(pm);   // Aktivitäten ohne angepasstes δ bekommen den Median der anderen
+        if(dMed!=null)for(const r of runs){const x=pm[r.id];if(x&&x.taus&&!x.taus.fitted){try{const rec=await runGet(r.id);pm[r.id]=ftpPoints(r,rec.rows,dMed)}catch(e){}}}
+        Object.values(pm).forEach(x=>{np+=x.points.length});
+        await kvPut('ftp_points',{built_at:Date.now(),points:pm});L(null,'points',{runs:Object.keys(pm).length,ohne_Sekundenwerte:miss,points:np},'gespeichert');
         let st={d:null},aborted=false;   // D_A kommt in Schritt 6
         for(let i=0;i<days.length;i++){
           this.prog={i,n:days.length,day:days[i]};this.ui();
@@ -3282,8 +3351,8 @@ function ftpBlocks(rows){
    Umgestellt: HR − HR_start·E − k·ΔP·(1−E) = H_g·(1−E) + δ·(g(t) − g(t0)·E) mit E = e^(−(t−t0)/τ_lag): linear in H_g (je Stufe) und δ.
    Je Gitterpunkt (τ_lag hoch, τ_lag runter) kleinste Quadrate über alle unmaskierten Sekunden; kleinste Fehlerquadratsumme gewinnt.
    δ wird nur angepasst, wenn genug Daten da sind und mindestens eine Stufe aus 2 Blöcken besteht oder ein Block mindestens drift_long_block_min lang ist (dort steigt die HR bei konstanter Leistung sichtbar; sonst sind δ und H_g nicht trennbar). */
-function ftpFit(R){
-  const P=ftpParam,{blocks,mask,T,H}=R,n=T.length,t00=T[0],k=P('hr_per_watt');
+function ftpFit(R,opt={}){
+  const P=ftpParam,{blocks,mask,T,H,W:PW,PA}=R,n=T.length,t00=T[0],k=P('hr_per_watt');
   const ok=blocks.filter(b=>b.state==='ok'&&b.hrStart!=null);
   const out={blocks:ok,grid:[],best:null,drift:false,levels:0,curve:new Array(n).fill(null)};
   R.fit=out;
@@ -3297,7 +3366,7 @@ function ftpFit(R){
     return{b,dt,ta,hr,ta0:b.t0-t00,down:b.dP!=null&&b.dP<0}});
   const used=ok.reduce((a,b)=>a+b.dur,0),span=T[ok[ok.length-1].e]-ok[0].t0;
   out.drift=used>=P('drift_fit_min_block_min')*60&&span>=P('drift_fit_min_span_min')*60&&(lv.some(L=>L.bl.length>1)||ok.some(b=>b.dur>=P('drift_long_block_min')*60));
-  const td=P('drift_default_tau_min'),dMax=P('drift_max_bpm'),d0=P('drift_default_bpm'),g=t=>1-Math.exp(-t/(td*60));
+  const td=P('drift_default_tau_min'),dMax=P('drift_max_bpm'),d0=opt.dDefault!=null?opt.dDefault:P('drift_default_bpm'),g=t=>1-Math.exp(-t/(td*60));
   const evalAt=(tu,tdn)=>{
     const G=lv.map(()=>({Saa:0,Say:0,Sac:0,Scc:0,Scy:0,Syy:0,N:0}));
     D.forEach(o=>{const q=G[o.b.level-1],tl=o.down?tdn:tu,g0=g(o.ta0);
@@ -3316,6 +3385,11 @@ function ftpFit(R){
   ok.forEach(b=>{
     const q=best.G[b.level-1],nb=D.find(o=>o.b===b).dt.length,tl=b.dP!=null&&b.dP<0?best.tdn:best.tu;
     b.hss=q.H+k*b.dPl;b.se=sigma/Math.sqrt(q.Saa);b.nFit=nb;b.tauLag=tl;
+    /* Erholung nach hoher Last: Integral von (P/FTP)^pow über die letzten recovery_window_min (die letzten recovery_recent_min doppelt) > recovery_integral_min und Block unter recovery_max_pct % FTP */
+    b.recov=false;b.recovI=null;
+    if(opt.ftp){let I=0;const win=P('recovery_window_min')*60,rec=P('recovery_recent_min')*60,pw=P('recovery_pow');
+      for(let x=b.s-1;x>=0&&T[x]>=b.t0-win;x--){if(PA[x]||PW[x]==null)continue;I+=Math.pow(PW[x]/opt.ftp,pw)/60*(T[x]>=b.t0-rec?2:1)}
+      b.recovI=I;b.recov=I>P('recovery_integral_min')&&b.p<P('recovery_max_pct')/100*opt.ftp}
     b.q=Math.min(1,nb/60/P('quality_ref_min'))*(1-b.maskFrac);
     if(b.se>P('h_ss_se_max_bpm')){b.state='dropped';b.reason='SE über '+P('h_ss_se_max_bpm')+' bpm'}
     const g0=g(b.t0-t00);
@@ -3325,41 +3399,72 @@ function ftpFit(R){
 }
 /* ───────── FTP-Modell V5, Schritt 3c: Punktespeicher und Gerade HR_ss,d(P) (Entwicklungsmodus) ───────── */
 const dayKey=ms=>new Date(ms).toLocaleDateString('sv-SE');
-/* Block-Punkte einer Aktivität (Blöcke von hr_store_range_pct der FTP, nur gültige) samt Taus; Speicher: kv 'ftp_points' = {built_at, points:{Aktivitäts-ID: …}} */
-function ftpPoints(run,rows){
-  const R=ftpBlocks(rows),F=ftpFit(R),ftp=run.ftp||S.settings.ftp,[lo,hi]=ftpParam('hr_store_range_pct');
+/* Block-Punkte einer Aktivität (Blöcke von hr_store_range_pct der FTP, nur gültige) samt Taus und Erholungsmarke; Speicher: kv 'ftp_points' = {built_at, points:{Aktivitäts-ID: …}} */
+function ftpPoints(run,rows,dDefault){
+  const ftp=run.ftp||S.settings.ftp,R=ftpBlocks(rows),F=ftpFit(R,{ftp,dDefault}),[lo,hi]=ftpParam('hr_store_range_pct');
   const pts=R.blocks.filter(b=>b.state==='ok'&&b.hss!=null&&b.p/ftp*100>=lo&&b.p/ftp*100<=hi)
-    .map(b=>({nr:b.nr,t0:b.t0-R.T[0],p:b.p,hss:+b.hss.toFixed(2),se:+b.se.toFixed(3),q:+b.q.toFixed(3),level:b.level,tau:b.tauLag}));
+    .map(b=>({nr:b.nr,t0:b.t0-R.T[0],p:b.p,hss:+b.hss.toFixed(2),se:+b.se.toFixed(3),q:+b.q.toFixed(3),level:b.level,tau:b.tauLag,recov:!!b.recov}));
   return{id:run.id,start:run.start,ftp,taus:F.best?{up:F.best.tauUp,down:F.best.tauDown,drift_min:F.best.tauDrift,delta:+F.best.delta.toFixed(2),fitted:F.drift}:null,points:pts};
 }
-/* Gerade HR_ss,d(P) = a·P + b zum Zeitpunkt dMs aus den Punkten aller Aktivitäten bis dahin.
-   Punkte: 55–100 % der FTP (ftpNow). Gewicht w = q·exp(−Alter/τ). τ = kleinster Wert des Gitters, bei dem Punkte bis Alter 2·τ mindestens line_min_blocks Blöcke,
-   line_min_days Tage und line_min_span_pct % FTP Leistungsspanne haben. Gewichtete kleinste Quadrate; SE(a) aus der gewichteten Reststreuung (Gewichte auf Mittel 1 normiert,
-   Freiheitsgrade n−2). Gültig nur bei a > 0 und SE(a) < line_slope_se_max_pct % von a. */
-function ftpLine(runs,dMs,ftpNow){
-  const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),pts=[];
+/* Standardwert für δ: Median der angepassten δ aller Aktivitäten (null, solange keine da ist -> Parameter drift_default_bpm) */
+function ftpDeltaMedian(map){
+  const v=Object.values(map||{}).filter(r=>r.taus&&r.taus.fitted).map(r=>r.taus.delta).sort((x,y)=>x-y);
+  return v.length?(v.length%2?v[v.length>>1]:(v[v.length/2-1]+v[v.length/2])/2):null;
+}
+/* Gemischtes Modell mit Huber-Gewichten: y = a·P + b + u_Aktivität. u hat die Streuung sigma_u_bpm (Tagesform); Kovarianz je Aktivität = σe²·diag(1/w) + σu²·11ᵀ (Sherman-Morrison).
+   Aktivitäten mit nur einem Leistungsbereich fließen so schwächer in a ein, aber normal in b. σe aus dem Median der Abweichungen (mindestens sigma_e_min_bpm). */
+function ftpMixedFit(L){
+  const P=ftpParam,su2=P('sigma_u_bpm')**2,eMin=P('sigma_e_min_bpm'),by={};
+  L.forEach(p=>{p.rob=1;(by[p.run]=by[p.run]||[]).push(p)});
+  const G=Object.values(by);let sig=Math.max(eMin,1.5),sol=null;
+  for(let it=0;it<15;it++){
+    let S00=0,S01=0,S11=0,T0=0,T1=0;
+    G.forEach(g=>{let sa=0,sx=0,sy=0;
+      g.forEach(p=>{const A=p.w*p.rob/(sig*sig);sa+=A;sx+=A*p.p;sy+=A*p.y;S00+=A*p.p*p.p;S01+=A*p.p;S11+=A;T0+=A*p.p*p.y;T1+=A*p.y});
+      const k=su2/(1+su2*sa);S00-=k*sx*sx;S01-=k*sx*sa;S11-=k*sa*sa;T0-=k*sx*sy;T1-=k*sa*sy});
+    const det=S00*S11-S01*S01;if(!(det>1e-12))return null;
+    const a=(S11*T0-S01*T1)/det,b=(S00*T1-S01*T0)/det;sol={a,b,seA:Math.sqrt(S11/det),seB:Math.sqrt(S00/det)};
+    const eps=[];
+    G.forEach(g=>{let sa=0,sr=0;g.forEach(p=>{const A=p.w*p.rob/(sig*sig);p.r=p.y-a*p.p-b;sa+=A;sr+=A*p.r});
+      const u=su2*sr/(1+su2*sa);g.forEach(p=>{p.e=p.r-u;eps.push(Math.abs(p.e)*Math.sqrt(p.w))})});
+    const med=eps.slice().sort((x,y)=>x-y)[eps.length>>1];sig=Math.max(eMin,1.4826*med);
+    L.forEach(p=>{const z=Math.abs(p.e)*Math.sqrt(p.w);p.rob=z>1.345*sig?1.345*sig/z:1});
+  }
+  sol.sigma=sig;return sol;
+}
+/* Gerade HR_ss,d(P) = a·P + b zum Zeitpunkt dMs aus den Punkten aller Aktivitäten bis dahin (lt = LTHR für die Plausibilitätsgrenze von a).
+   Punkte im Bereich hr_fit_range_pct der FTP (ftpNow). τ = kleinster Wert des Gitters, bei dem Blöcke bis Alter line_age_factor·τ mindestens line_min_blocks Blöcke, line_min_days Tage und
+   line_min_span_pct % FTP Spanne haben; sonst Rückfall (line_fallback_factor). Gewichte: Block s = q^w_q_exp · 1/√(1+(SE/se_s0)²) · (Erholung: recovery_weight);
+   je Aktivität und Leistungsstufe ein Punkt mit Gewicht (Σs)^point_count_exp, mal 1/(1+Alter/τ), mal Bonus nahe der FTP (nur bis near_max_pct). Fit: gemischtes Modell + Huber.
+   Gültig nur bei a zwischen a_min_factor und a_max_factor mal a_ref = (LTHR − line_b_ref_bpm)/FTP und SE(a) < line_slope_se_max_pct % von a. */
+function ftpLine(runs,dMs,ftpNow,lt){
+  const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),bl=[];
   runs.forEach(r=>{if(r.start>dMs)return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
-    if(pc>=lo&&pc<=hi)pts.push({p:p.p,y:p.hss,q:p.q,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
-  const out={ok:false,reason:'',rows:[],pts,tau:null};
+    if(pc>=lo&&pc<=hi)bl.push({p:p.p,y:p.hss,q:p.q,se:p.se,rec:!!p.recov,level:p.level,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
+  const out={ok:false,reason:'',rows:[],pts:[],tau:null,nBlocks:bl.length};
   for(const tau of P('tau_weight_grid_days')){
-    const sub=pts.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
+    const sub=bl.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
     const span=sub.length?(Math.max(...sub.map(p=>p.p))-Math.min(...sub.map(p=>p.p)))/ftpNow*100:0;
     const ok=sub.length>=P('line_min_blocks')&&days>=P('line_min_days')&&span>=P('line_min_span_pct');
     out.rows.push({tau,n:sub.length,days,span,ok});if(ok&&out.tau==null)out.tau=tau;
   }
-  if(out.tau==null){   // Rückfall: größtes τ, wenn alle drei Mindestwerte zu line_fallback_factor erfüllt sind; Ergebnis gilt als „eingeschränkt“
+  if(out.tau==null){
     const f=P('line_fallback_factor'),r=out.rows[out.rows.length-1];
     if(r&&r.n>=f*P('line_min_blocks')&&r.days>=f*P('line_min_days')&&r.span>=f*P('line_min_span_pct')){out.tau=Math.max(...P('tau_weight_grid_days'));out.reduced=true}
     else{out.reason='zu wenig Daten: auch τ = '+Math.max(...P('tau_weight_grid_days'))+' Tage und '+Math.round(f*100)+' % der Mindestwerte reichen nicht';return out}
   }
-  pts.forEach(p=>{p.w=p.q*Math.exp(-p.age/out.tau)});
-  const n=pts.length,sw=pts.reduce((a,p)=>a+p.w,0);if(!(sw>0)){out.reason='alle Gewichte 0';return out}
-  const m=sw/n,W=pts.map(p=>p.w/m),xb=pts.reduce((a,p,i)=>a+W[i]*p.p,0)/n,yb=pts.reduce((a,p,i)=>a+W[i]*p.y,0)/n;
-  const sxx=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)**2,0),sxy=pts.reduce((a,p,i)=>a+W[i]*(p.p-xb)*(p.y-yb),0);
-  if(!(sxx>0)){out.reason='keine Leistungsspanne';return out}
-  const a=sxy/sxx,b=yb-a*xb,rss=pts.reduce((s2,p,i)=>s2+W[i]*(p.y-a*p.p-b)**2,0),se=Math.sqrt(rss/Math.max(1,n-2)/sxx);
-  Object.assign(out,{a,b,seA:se,sePct:a>0?se/a*100:null,n,sigma:Math.sqrt(rss/Math.max(1,n-2))});
-  if(!(a>0)){out.reason='Steigung a ≤ 0';return out}
+  const lv={};
+  bl.forEach(p=>{p.s=Math.pow(Math.max(p.q,1e-6),P('w_q_exp'))/Math.sqrt(1+(p.se/P('se_s0_bpm'))**2)*(p.rec?P('recovery_weight'):1);
+    const k=p.run+'|'+p.level,L=lv[k]=lv[k]||{run:p.run,start:p.start,age:p.age,day:p.day,S:0,sp:0,sy:0,nrs:[],rec:0,q:0};
+    L.S+=p.s;L.sp+=p.s*p.p;L.sy+=p.s*p.y;L.nrs.push(p.nr);L.rec+=p.rec?1:0;L.q+=p.q});
+  out.pts=Object.values(lv).map(L=>{const pm=L.sp/L.S,near=pm<=P('near_max_pct')/100*ftpNow?1+P('near_bonus')*Math.exp(-(((pm-ftpNow)/(P('near_width_pct')/100*ftpNow))**2)):1;
+    return{run:L.run,start:L.start,age:L.age,day:L.day,p:pm,y:L.sy/L.S,n:L.nrs.length,nr:L.nrs.join(','),rec:L.rec,q:L.q/L.nrs.length,
+      w:Math.pow(L.S,P('point_count_exp'))/(1+L.age/out.tau)*near}});
+  const f=ftpMixedFit(out.pts);if(!f){out.reason='keine Leistungsspanne';return out}
+  const aRef=(lt-P('line_b_ref_bpm'))/ftpNow;
+  Object.assign(out,{a:f.a,b:f.b,seA:f.seA,sePct:f.a>0?f.seA/f.a*100:null,n:out.pts.length,sigma:f.sigma,aRef});
+  if(!(f.a>0)){out.reason='Steigung a ≤ 0';return out}
+  if(f.a<P('a_min_factor')*aRef||f.a>P('a_max_factor')*aRef){out.reason=`a = ${f.a.toFixed(3)} außerhalb ${(P('a_min_factor')*aRef).toFixed(2)}–${(P('a_max_factor')*aRef).toFixed(2)} bpm/W (nach LTHR)`;return out}
   if(out.sePct>=P('line_slope_se_max_pct')){out.reason='SE(a) = '+out.sePct.toFixed(0)+' % von a, erlaubt unter '+P('line_slope_se_max_pct')+' %';return out}
   out.ok=true;return out;
 }
@@ -3449,13 +3554,13 @@ function pickText(pt,L,names){
   if(!pt)return 'Punkt antippen für Details';
   const r=names[pt.run]||{},sw=L.pts.reduce((a,p)=>a+(p.w||0),0);
   return [`P ${Math.round(pt.p)} W · HR_ss ${pt.y.toFixed(1)} bpm`,
-    `Aktivität: ${r.name||pt.run}, ${new Date(pt.start).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}, Block ${pt.nr}`,
-    `Alter ${pt.age.toFixed(1)} Tage · Qualität q ${pt.q.toFixed(2)} · Gewicht ${pt.w==null?'–':pt.w.toFixed(3)+' ('+(sw>0?(pt.w/sw*100).toFixed(1):'0')+' % der Summe)'}`].join('\n');
+    `Aktivität: ${r.name||pt.run}, ${new Date(pt.start).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}, ${pt.n>1?'Blöcke':'Block'} ${pt.nr}`,
+    `Alter ${pt.age.toFixed(1)} Tage · mittlere Qualität q ${pt.q.toFixed(2)}${pt.rec?' · '+pt.rec+' Erholungsblock/-blöcke':''} · Gewicht ${pt.w==null?'–':pt.w.toFixed(3)+' ('+(sw>0?(pt.w/sw*100).toFixed(1):'0')+' % der Summe)'}`].join('\n');
 }
 /* Textblock zur Geraden (gemeinsam) */
 function lineText(L,ftp,lt){
   const pad=(v,k)=>String(v).padEnd(k),fh=L.ok?(lt-L.b)/L.a:null;
-  return [L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage${L.reduced?', eingeschränkt: nur '+Math.round(ftpParam('line_fallback_factor')*100)+' % der Mindestwerte':''}, ${L.n} Blöcke, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
+  return [L.ok?`HR_ss = ${L.a.toFixed(3)}·P + ${L.b.toFixed(1)}   (τ ${L.tau} Tage${L.reduced?', eingeschränkt: nur '+Math.round(ftpParam('line_fallback_factor')*100)+' % der Mindestwerte':''}, ${L.nBlocks} Blöcke in ${L.n} Punkten, SE(a) ${L.sePct.toFixed(1)} % von a, Streuung ${L.sigma.toFixed(1)} bpm)`:'Keine Gerade: '+L.reason,
     `LTHR ${lt} bpm, FTP ${Math.round(ftp)} W`+(L.ok?`, FTP_HR (Gerade) ${Math.round(fh)} W (${fh>=ftp?'+':''}${Math.round(fh-ftp)} W)`:''),
     '','τ in Tagen  Blöcke (Alter ≤ 2τ)  Tage  Spanne %FTP  erfüllt',
     ...L.rows.map(r=>pad(r.tau,12)+pad(r.n,21)+pad(r.days,6)+pad(r.span.toFixed(0),13)+(r.ok?(r.tau===L.tau?'ja, gewählt':'ja'):'nein'))].join('\n');
@@ -3468,19 +3573,19 @@ async function ftpLineCard(host,sm,rows){
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
   const names=await runNames();
   if(!own.isConnected)return;
-  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows),runs=[...others,me];
-  const ftp=S.settings.ftp,L=ftpLine(runs,sm.start,ftp),lt=lthr();
+  const others=Object.values((st&&st.points)||{}).filter(r=>r.id!==sm.id),me=ftpPoints(sm,rows,ftpDeltaMedian(st&&st.points)),runs=[...others,me];
+  const ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,sm.start,ftp,lt);
   let bAct=null,fhAct=null;
-  if(L.ok){const mine=L.pts.filter(p=>p.run===sm.id),sq=mine.reduce((a,p)=>a+p.q,0);
-    if(sq>0){bAct=mine.reduce((a,p)=>a+p.q*(p.y-L.a*p.p),0)/sq;fhAct=(lt-bAct)/L.a}}
+  if(L.ok){const mine=L.pts.filter(p=>p.run===sm.id),sq=mine.reduce((a,p)=>a+p.w,0);
+    if(sq>0){bAct=mine.reduce((a,p)=>a+p.w*(p.y-L.a*p.p),0)/sq;fhAct=(lt-bAct)/L.a}}
   const fh=L.ok?(lt-L.b)/L.a:null;
   tab.textContent=lineText(L,ftp,lt)+'\n\n'+(fhAct!=null?`FTP_HR (Einheit) ${Math.round(fhAct)} W (b ${bAct.toFixed(1)}, a der Geraden; nur Anzeige, ohne Wirkung)`:'FTP_HR (Einheit): –')
     +`\nDieser Einheit: ${me.points.length} Blöcke, Taus ${me.taus?`hoch ${me.taus.up} s, runter ${me.taus.down} s, δ ${me.taus.delta} bpm`:'–'}`;
   const o={ftp,lt,own:sm.id,bAct,sel:null},redraw=()=>drawLineChart(cv,L,o);
   bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
   own.querySelector('.addrow').append(h('button',{type:'button',class:'btn',onclick:()=>{
-    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
-    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
+    const lines=[];runs.forEach(r=>r.points.forEach(p=>lines.push([new Date(r.start).toISOString().slice(0,16),r.id,p.nr,p.p,p.hss,p.se,p.q,p.level??'',p.recov?1:0,r.taus?r.taus.up:'',r.taus?r.taus.down:'',r.taus?r.taus.delta:''].join(','))));
+    saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,recovery,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points-'+new Date().toISOString().slice(0,10)+'.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
   redraw();
 }
 /* FTP-Seite (Schritt 5, erster Teil): Gerade HR_ss(P) über alle Aktivitäten bis jetzt, Punkte wählbar */
@@ -3492,7 +3597,7 @@ async function ftpPage(){
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
   const names=await runNames();
   if(cur()!=='ftp')return;
-  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp);
+  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp,lt);
   tab.textContent=lineText(L,ftp,lt);
   const o={ftp,lt,own:null,bAct:null,sel:null},redraw=()=>drawLineChart(cv,L,o);
   bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
@@ -3757,10 +3862,16 @@ function buildSettings(){
   Device.listeners.add(onConn);
   const hf=h('input',{class:'fi',style:'width:100%;text-align:left;padding:0 12px',placeholder:'z. B. Polar',value:Device.filter(),autocapitalize:'off',autocomplete:'off',spellcheck:'false'});
   hf.addEventListener('change',()=>{S.settings.hrFilter=hf.value.trim();save();Device.sendFilter();toast('Gurt wird neu gesucht')});
+  const watchRemRow=toggleRow('Erinnerung nach 1 min ohne Uhr',()=>S.settings.watchRemind!==false,v=>{S.settings.watchRemind=v;save()});
+  watchRemRow.classList.add('indent');watchRemRow.classList.toggle('dim',!S.settings.watch);
+  const watchRow=toggleRow('Uhr als Leistungsmesser (ESP)',()=>!!S.settings.watch,v=>{S.settings.watch=v;save();watchRemRow.classList.toggle('dim',!v);updConn()});
   sec('verb','Verbindungen','rssi',[[connStat,
       h('div',{class:'field',style:'margin-top:14px'},h('div',{class:'fl'},'Name des Brustgurts enthält'),hf),
       h('div',{class:'hint'},'Der ESP verbindet sich mit dem ersten Herzfrequenz-Sensor, dessen Name das enthält (Groß-/Kleinschreibung egal), z. B. „Polar“, „Wahoo“, „Garmin“ oder „HRM“. Leer: irgendein Herzfrequenz-Sensor. Der Gurt darf nicht gleichzeitig mit der Uhr verbunden sein.'),
-      h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>{if(Device.mode==='ble'&&Device.state==='on'){Device.sendFilter();toast('Gurt wird neu gesucht')}else toast('Nur mit verbundenem ESP')}},'Gurt neu suchen'))]],()=>{Device.listeners.add(onConn);drawConnStat()});
+      h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>{if(Device.mode==='ble'&&Device.state==='on'){Device.sendFilter();toast('Gurt wird neu gesucht')}else toast('Nur mit verbundenem ESP')}},'Gurt neu suchen'))],
+    {t:'Uhr',n:[watchRow,watchRemRow]},
+    {t:'MyWhoosh',n:[toggleRow('MyWhoosh (PC)',()=>!!S.settings.mw,v=>{S.settings.mw=v;save();updConn()})]},
+    {t:'Status-LEDs am ESP',n:[toggleRow('Gurt-LED im Takt der Herzfrequenz',()=>S.settings.ledHeart===true,v=>{S.settings.ledHeart=v;save();Device.sendLed()})]}],()=>{Device.listeners.add(onConn);drawConnStat()});
   /* Darstellung: Farbthema (zwei Farben), animierter Hintergrund, Kontrast/Bewegung */
   const themeBox=h('div',{class:'themes'});
   const drawThemes=()=>{
@@ -3821,8 +3932,33 @@ function buildSettings(){
         h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.run('manuell')},'Jetzt neu berechnen'),h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.protocol()},'Protokoll (JSON)')),
         plog]},...gs]);
     paint();if(!FtpCalc.last)kvGet('ftp_state').then(v=>{if(v&&!FtpCalc.last){FtpCalc.last=v;paint()}});
+    /* Bedeutung der Status-LEDs am ESP (Farben und Blinkmuster) */
+    const led=(cls,col,txt)=>h('div',{class:'ledl'},h('i',{class:cls,style:'--c:'+col},h('b')),h('span',{},txt));
+    const R='#ff3b3b',G='#22d36b',B='#3b6bff',T='#19e0c0',Y='#ffb02e',M='#ff3bf0',W='#ffffff';
+    sec('ledinfo','ESP: Bedeutung der LEDs','rssi',[
+      {t:'Beide LEDs nach dem Start',n:[
+        led('lst','',"rot → grün → blau (1 s): ESP hat Strom, Selbsttest"),
+        led('lrw',R,'schnell rot-weiß (10 s): Neustart nach Absturz, Watchdog oder Spannungseinbruch')]},
+      {t:'LED 1 · Verbindungen',n:[
+        led('lb',B,'blau atmend: niemand verbunden, bereit zur Verbindung'),
+        led('lp',G,'grüner Blitz alle 3 s: App verbunden'),
+        led('lp',T,'türkiser Blitz alle 3 s: Uhr verbunden'),
+        led('lp','#8a3bff','violetter Blitz alle 3 s: PC mit MyWhoosh verbunden'),
+        h('div',{class:'hint'},'Sind mehrere Geräte verbunden, kommen die Blitze nacheinander.'),
+        led('lk',M,'magenta blinkend: App getrennt, du trittst weiter, der ESP puffert die Werte'),
+        led('lk',R,'rot blinkend: App länger als 180 s weg, die ältesten Werte gehen verloren'),
+        led('lf',W,'weiß flackernd: fehlende Werte werden an die App nachgeliefert')]},
+      {t:'LED 2 · Heimtrainer und Gurt',n:[
+        led('lb',Y,'gelb atmend: Gurt wird gesucht'),
+        led('',M,'magenta: Gurt verbunden, aber keine Herzfrequenz'),
+        led('',G,'grün: Herzfrequenz kommt an'),
+        led('lh',G,'grün pulsierend: Herzfrequenz kommt an, im Takt des Herzschlags (Einstellung unter Verbindungen)'),
+        led('lw',W,'schwach weiß: Heimtrainer antwortet, kein Gurt'),
+        led('ld',R,'roter Doppelblitz alle 2 s: Heimtrainer antwortet nicht'),
+        led('l3',M,'3× magenta: Wattvorgabe nicht übernommen (Programm am Cockpit läuft oder Heimtrainer hat nicht quittiert)')]},
+      {n:[h('div',{class:'hint',style:'margin-top:0'},'Blinkende Anzeigen kommen zusätzlich zum Grundzustand der LED. Ist die App verbunden und alles in Ordnung, leuchten die LEDs nur schwach.')]}]);
   }
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams']]]:[])];
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams','ledinfo']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
@@ -4437,6 +4573,13 @@ $('#hrconn').addEventListener('click',()=>{
   toast('Brustgurt: '+strapInfo().d);
 });
 $('#trconn').addEventListener('click',()=>toast('Heimtrainer: '+trainerInfo().d));
+$('#wconn').addEventListener('click',()=>toast('Uhr: '+watchInfo().d));
+$('#mwconn').addEventListener('click',()=>{
+  const m=Device.mw;
+  if(Device.mode==='ble'&&Device.state==='on'&&!(m&&m.s===2)){Device.sendMwOpen();toast('MyWhoosh: 1 min zum Verbinden')}
+  else toast('MyWhoosh: '+mwInfo().d);
+});
+setInterval(mwApply,2000);   // nach dem Ende eines App-Programms wieder das MyWhoosh-Ziel setzen
 $('#btn-create').addEventListener('click',()=>go('create',{draft:newProgram(),isNew:true}));
 $('#conn').addEventListener('click',()=>{Device.state==='on'?(Device.disconnect(),toast('Getrennt')):Device.connect()});
 window.addEventListener('resize',()=>{const v=V[cur()];v&&v.redraw&&v.redraw()});
