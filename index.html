@@ -227,6 +227,16 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
   -webkit-backdrop-filter:blur(22px) saturate(1.9) brightness(1.25);backdrop-filter:blur(22px) saturate(1.9) brightness(1.25);box-shadow:0 6px 22px rgba(var(--a2r),.35),inset 0 1px 0 rgba(255,255,255,.3)}
 .fab.danger{color:#e11d48}
 .fab.off{opacity:.35;pointer-events:none}
+/* Freie Fahrt: Wattbuttons und scrollbares Diagramm */
+.plfree{display:none;align-items:center;gap:8px;margin-top:14px}
+.plfree.show{display:flex}
+.plfree .btn{flex:1;min-width:0;min-height:46px;padding:0 2px;font-size:15px}
+.plfree .sp{flex:1.4;text-align:center;font-size:12px;color:var(--ink3);line-height:1.1}
+.plfree .sp b{display:block;font-size:22px;font-weight:300;color:var(--ink)}
+.chart.free{padding:12px 0 6px;touch-action:auto}
+.fscroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
+.fscroll::-webkit-scrollbar{display:none}
+.fscroll svg{display:block}
 /* generic */
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 8px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -645,6 +655,11 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
       </div>
       <div class="chartwrap"><div class="glass chart" id="pl-chart"></div><button type="button" class="chip plhr" id="pl-hr" aria-label="Herzfrequenz im Diagramm anzeigen" aria-pressed="false" data-i="heart" data-s="22"></button>
       <div class="glass ldwg bw" id="pl-info"></div></div>
+      <div class="plfree" id="pl-free">
+        <button class="btn glass" data-d="-50" aria-label="50 Watt weniger">−50</button><button class="btn glass" data-d="-5" aria-label="5 Watt weniger">−5</button>
+        <div class="sp"><b id="pl-fw">–</b>Soll W</div>
+        <button class="btn glass" data-d="5" aria-label="5 Watt mehr">+5</button><button class="btn glass" data-d="50" aria-label="50 Watt mehr">+50</button>
+      </div>
       <div class="rings">
         <div class="glass ring"><svg class="hr-arc" id="pw-arc" viewBox="0 0 100 100"></svg><span data-i="bolt" data-s="22"></span><div class="v" id="r-w">–</div><div class="u" id="r-wu">&nbsp;</div></div>
         <div class="glass ring"><svg class="hr-arc" id="cad-arc" viewBox="0 0 100 100"></svg><span data-i="cycle" data-s="22"></span><div class="v" id="r-c">–</div><div class="u">rpm</div></div>
@@ -1769,10 +1784,10 @@ function mwInfo(){
 /* MyWhoosh-Workout: Zielwatt an den Heimtrainer, solange in der App kein Programm läuft (ohne App regelt der ESP selbst) */
 let mwSent=null;
 function mwApply(){
-  const m=Device.mw;
-  if(Device.mode==='ble'&&Device.state==='on'&&m&&m.s===2&&m.m===1&&m.w>0&&!play.running){
-    if(mwSent!==m.w){mwSent=m.w;Device.setPower(m.w)}
-  }else mwSent=null;
+  const m=Device.mw,on=Device.mode==='ble'&&Device.state==='on'&&m&&m.s===2&&m.m===1&&m.w>0;
+  if(!(play.running&&play.free==='manual')||!on){mwSent=null;return}   // nur in „Freie Fahrt · Manuell“ darf MyWhoosh die Watt regeln
+  if(play.paused)return;
+  if(mwSent!==m.w){mwSent=m.w;play.freeW=snap5(m.w);play.freeAt=performance.now();sendW(play.freeW);freeUI()}   // neuer Zielwert von MyWhoosh überstimmt die Buttons
 }
 /* Uhr als Leistungsmesser am ESP (meldet der ESP per WATCH-Zeile) */
 function watchInfo(){
@@ -2364,7 +2379,7 @@ $('#file').addEventListener('change',async e=>{
 });
 
 /* ───────── Play ───────── */
-const play={p:null,blocks:[],total:0,i:-1,elapsed:0,paused:false,running:false,finished:false,last:0,timer:null,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],showHr:false,auto:false,zeroSince:0,rec:[],startedAt:0,recT:null};
+const play={p:null,blocks:[],total:0,i:-1,elapsed:0,paused:false,running:false,finished:false,last:0,timer:null,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],showHr:false,auto:false,zeroSince:0,rec:[],startedAt:0,recT:null,free:null,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0};
 let wake=null,actx=null;
 async function acquireWake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
 function releaseWake(){try{wake&&wake.release()}catch(e){}wake=null}
@@ -2376,17 +2391,19 @@ function beep(f=880,d=.12){
     g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.2,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.start();o.stop(t+d+.02)}catch(e){}
 }
 V.play={
-  enter({id,resume}){
+  enter({id,resume,free}){
     if(resume){   // minimiertes Training wieder öffnen: nichts neu starten
       if(!play.running){history.back();return}
-      play.dragT=null;play.secDrawn=-1;setPauseIcon();$('#pl-info').style.display='none';tick();return;
+      play.dragT=null;play.secDrawn=-1;setPauseIcon();applyPlayMode();$('#pl-info').style.display='none';tick();return;
     }
+    if(free){startFree(free);return}
     const p=S.programs.find(x=>x.id===id);if(!p){resetHome();return}
     const c=compile(p);
     play.dragT=null;$('#pl-info').style.display='none';
     Object.assign(play,{p,blocks:clone(c.blocks),total:c.total,i:-1,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:catColor(p),samples:{p:[],h:[]},hrs:[],last:performance.now()});
     if(!play.total){toast('Programm ist leer');play.running=false;history.back();return}
-    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false});
+    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false,free:null,freeW:null});
+    applyPlayMode();
     $('#btn-skip').innerHTML=I(play.std?'flag':'skip',26);$('#btn-skip').setAttribute('aria-label',play.std?'Aufgeben':'Überspringen');$('#pl-warn').style.display='none';
     if(play.std==='hr'&&!Device.hr)toast('Ohne Brustgurt kann kein Maximalpuls bestimmt werden');
     try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
@@ -2403,6 +2420,130 @@ V.play={
   },
   redraw(){play.secDrawn=-1;playUI()}
 };
+/* ───────── Freie Fahrt ─────────
+   Eine freie Fahrt ist ein einziger Block ohne Ende (phase 'free'); play.free nennt den Modus: 'manual' (weitere Modi folgen).
+   Nach einem fertigen Programm hängt „Weiter fahren“ diesen Block an – dieselbe Aktivität läuft weiter. */
+const FREE_NAME={manual:'Manuell'};
+const freeBlock=t0=>({phase:'free',kind:'free',free:true,label:'Freie Fahrt',name:'Freie Fahrt',dur:1e9,p0:0,p1:0,t0:t0||0});
+function pickFreeMode(){
+  return new Promise(res=>{
+    let m;const done=v=>{closeModal(m);res(v)};
+    const b=(t,fn,cls='')=>h('button',{class:'btn '+cls,style:'width:100%;min-height:52px;font-size:15.5px',onclick:fn},t);
+    m=openModal([h('h3',{},'Freie Fahrt'),h('p',{},'Welcher Modus?'),
+      h('div',{style:'display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:16px'},
+        b('Manuell',()=>done('manual'),'primary'),b('RPM gesteuert',()=>toast('RPM gesteuert folgt')),b('Gänge',()=>toast('Gänge folgt')),b('Abbrechen',()=>done(null)))],()=>done(null));
+  });
+}
+function startFree(mode){
+  play.dragT=null;$('#pl-info').style.display='none';
+  const b=freeBlock(0);b.i=0;
+  Object.assign(play,{p:{id:'free',name:'Freie Fahrt'},blocks:[b],total:1e9,i:0,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
+    checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],last:performance.now(),std:null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false,
+    free:mode,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0});
+  $('#pl-warn').style.display='none';
+  try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
+  Device.active=true;acquireWake();
+  setPauseIcon();$('#pl-ovr').classList.remove('show');
+  $('#pl-dbg').style.display=Device.mode==='sim'&&Device.state==='on'?'flex':'none';
+  if(Device.state!=='on')toast('Nicht verbunden – Fahrt läuft ohne Gerät');
+  play.rec=[];play.recOff=0;play.startedAt=Date.now();
+  applyPlayMode();buildArcs();
+  clearInterval(play.timer);play.timer=setInterval(tick,250);tick();
+  clearInterval(play.recT);play.recT=setInterval(recTick,1000);
+  Music.start();startRaf();
+}
+/* „Weiter fahren“ nach einem fertigen Programm: freier Block hinten dran, Aktivität läuft als eine weiter */
+function resumeAsFree(mode,pausedSec){
+  const b=freeBlock(0);play.blocks.push(b);reindex();
+  play.i=play.blocks.length-1;play.elapsed=b.t0;
+  Object.assign(play,{free:mode,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0,finished:false,running:true,paused:false,auto:false,zeroSince:0,sentW:null,secDrawn:-1,dragT:null,last:performance.now(),devSp:null,ovr:null,
+    recOff:(play.recOff||0)+Math.round(pausedSec)});
+  Device.active=true;acquireWake();setPauseIcon();
+  clearInterval(play.timer);play.timer=setInterval(tick,250);
+  clearInterval(play.recT);play.recT=setInterval(recTick,1000);
+  Music.start();startRaf();
+  applyPlayMode();tick();
+}
+/* Play-Seite je nach Art: Programm (Abbrechen, Überspringen, Fortschritt) oder freie Fahrt (Aufhören-Flagge, Wattbuttons) */
+function applyPlayMode(){
+  const f=!!play.free,ex=$('#btn-exit');
+  ex.innerHTML=I(f?'flag':'x',26);ex.classList.toggle('danger',!f);ex.setAttribute('aria-label',f?'Aufhören':'Abbrechen');
+  $('#btn-skip').style.display=f?'none':'';
+  $('#pl-free').classList.toggle('show',play.free==='manual');
+  ['.tprog','.prog','#pl-rem','#pl-tr'].forEach(s=>{$(s).style.display=f?'none':''});
+  $('#pl-chart').classList.toggle('free',f);
+  if(!f){const hc=$('#pl-chart');hc._fs=null}
+  if(f)freeUI();
+}
+const freeUI=()=>{$('#pl-fw').textContent=play.freeW>0?play.freeW:'–'};
+/* Wattbutton: Basis ist der zuletzt gesetzte Wert, sonst der aktuelle Sollwert am Daum; schnelle Tipps summieren sich */
+async function freeAdj(d){
+  if(!play.running||play.free!=='manual'||play.paused)return;
+  play.freePend+=d;
+  if(play.freeBusy)return;
+  play.freeBusy=true;
+  let base=play.freeW!=null&&performance.now()-play.freeAt<5000?play.freeW:null;
+  if(base==null){const sp=await Device.getSetpoint();const pw=Math.round(Device.power||0);base=sp>0?sp:play.freeW!=null?play.freeW:pw>=25?pw:100}
+  play.freeBusy=false;
+  const w=snap5(base+play.freePend);play.freePend=0;
+  play.freeW=w;play.freeAt=performance.now();sendW(w);vib(15);freeUI();
+}
+$$('#pl-free [data-d]').forEach(b=>b.addEventListener('click',()=>freeAdj(+b.dataset.d)));
+/* alle 4 s den Sollwert vom Daum lesen (Verstellen am Trainer selbst oder per MyWhoosh bleibt sichtbar) */
+function freeTick(now){
+  if(play.paused||play.freeBusy||Device.state!=='on'||now-play.freeSpAt<4000||now-play.freeAt<4000)return;
+  play.freeSpAt=now;play.freeBusy=true;
+  Device.getSetpoint().then(sp=>{play.freeBusy=false;if(sp>0&&play.free&&performance.now()-play.freeAt>=4000){play.freeW=sp;freeUI()}});
+}
+/* Diagramm der freien Fahrt: 60 min breit, danach seitlich scrollbar; Leistung (nach Zone eingefärbt) und optional Herzfrequenz aus den Sekundenwerten */
+function drawFreeChart(){
+  const host=$('#pl-chart');let fs=host._fs;
+  if(!fs||fs.parentNode!==host){
+    host.innerHTML='';fs=h('div',{class:'fscroll'});host._fs=fs;host._geo=null;host.appendChild(fs);
+    fs.addEventListener('scroll',()=>{if(performance.now()-(fs._pt||0)>80)fs._user=fs.scrollLeft+fs.clientWidth<fs.scrollWidth-24});
+  }
+  const vw=fs.clientWidth||300,H=190,padL=4,padR=4,padT=16,padB=24,ph=H-padT-padB,yb=padT+ph;
+  const R=play.rec,tNow=R.length?R[R.length-1][0]:0,span=Math.max(3600,tNow),Wd=Math.round(vw*span/3600),pw=Wd-padL-padR;
+  const ftp=S.settings.ftp;
+  let maxW=0;R.forEach(r=>{if(r[2]>maxW)maxW=r[2]});
+  const ymax=Math.ceil(Math.max(ftp*1.1,maxW)*1.1/50)*50,X=t=>padL+t/span*pw,Y=w=>padT+(1-w/ymax)*ph;
+  /* Sekundenwerte auf höchstens ~1500 Punkte mitteln */
+  const bs=Math.max(1,Math.ceil(R.length/1500)),P=[];
+  for(let i=0;i<R.length;i+=bs){
+    let sw=0,nw=0,sh=0,nh=0,st=0,n=0;
+    for(let k=i;k<Math.min(R.length,i+bs);k++){const r=R[k];st+=r[0];n++;if(!r[6]){if(r[2]!=null){sw+=r[2];nw++}if(r[4]){sh+=r[4];nh++}}}
+    P.push({t:st/n,w:nw?sw/nw:null,h:nh?sh/nh:null});
+  }
+  let s=`<svg width="${Wd}" height="${H}" viewBox="0 0 ${Wd} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+  /* Zonenverlauf: Farbe folgt der Wattzahl (Mitte jeder Zone) */
+  let gs='';PWZ_COL.forEach((c,i)=>{const lo=i?PWZ_UP[i-1]:0,hi=i<6?PWZ_UP[i]:PWZ_MAX,o=clamp((lo+hi)/2/100*ftp/ymax,0,1);gs+=`<stop offset="${f1(o*100)}%" stop-color="${c}"/>`});
+  s+=`<defs><linearGradient id="fpg" gradientUnits="userSpaceOnUse" x1="0" y1="${yb}" x2="0" y2="${padT}">${gs}</linearGradient></defs>`;
+  const yf=Y(ftp);
+  s+=`<line x1="${padL}" x2="${Wd-padR}" y1="${f1(yf)}" y2="${f1(yf)}" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 4"/>`;
+  s+=`<text x="${padL+2}" y="${f1(yf-5)}" font-size="10" fill="currentColor" opacity=".8">FTP ${ftp} W</text>`;
+  for(let t=0;t<=span;t+=600){const x=X(t),an=t===0?'start':x>Wd-30?'end':'middle';
+    s+=`<text x="${f1(x)}" y="${H-6}" font-size="10" fill="currentColor" opacity=".8" text-anchor="${an}">${t?t/60+' min':'0'}</text>`}
+  /* Leistung: zusammenhängende Stücke (Lücken bei Pause oder fehlenden Werten) */
+  const gap=bs*3+4,op=play.showHr?.45:1;let seg=[];
+  const flush=()=>{if(seg.length>1){const pts=seg.map(p=>`${f1(X(p.t))},${f1(Y(p.w))}`).join(' ');
+      s+=`<polygon points="${f1(X(seg[0].t))},${f1(yb)} ${pts} ${f1(X(seg[seg.length-1].t))},${f1(yb)}" fill="url(#fpg)" opacity="${op*.5}"/>`;
+      s+=`<polyline points="${pts}" fill="none" stroke="url(#fpg)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`}
+    seg=[]};
+  P.forEach(p=>{if(p.w==null){flush();return}if(seg.length&&p.t-seg[seg.length-1].t>gap)flush();seg.push(p)});flush();
+  if(play.showHr&&play.Z){
+    const hi=S.settings.maxHr,lo=hi*.4,Yh=v=>f1(padT+(1-(clamp(v,lo,hi)-lo)/(hi-lo))*ph);
+    let runs=[],c=null,prev=null;
+    P.forEach(p=>{if(p.h==null){c=null;prev=null;return}const z=hrPos(p.h,play.Z).i,pt=`${f1(X(p.t))},${Yh(p.h)}`;
+      if(!c||p.t-prev>gap){c={z,pts:[pt]};runs.push(c)}else if(c.z!==z){c.pts.push(pt);c={z,pts:[pt]};runs.push(c)}else c.pts.push(pt);prev=p.t});
+    runs.forEach(r=>{if(r.pts.length>1)s+=`<polyline points="${r.pts.join(' ')}" fill="none" stroke="${HRZ_COL[r.z]}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`});
+  }
+  const xn=X(tNow);
+  s+=`<line x1="${f1(xn)}" x2="${f1(xn)}" y1="${padT-4}" y2="${f1(yb)}" stroke="rgba(var(--wr),.92)" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"/>`;
+  s+='</svg>';
+  const sl=fs.scrollLeft;fs._pt=performance.now();
+  fs.innerHTML=s;
+  fs.scrollLeft=fs._user?sl:fs.scrollWidth;
+}
 /* Fortschrittsbalken des aktuellen Blocks: läuft flüssig, in der Play-Seite und im Mini-Widget */
 let rafOn=false;
 function startRaf(){if(!rafOn){rafOn=true;requestAnimationFrame(raf)}}
@@ -2430,7 +2571,7 @@ function setPaused(p,auto){
   if(!play.running||play.paused===p)return;
   if(!p)play.resumeHold=false;
   play.paused=p;play.auto=!!auto&&p;play.zeroSince=0;play.last=performance.now();setPauseIcon();
-  if(p){Device.setPower(IDLE_W);hideOverride()}else play.sentW=null;
+  if(p){Device.setPower(IDLE_W);hideOverride()}else{play.sentW=null;if(play.free==='manual'&&play.freeW!=null)sendW(play.freeW)}
   if(auto){beep(p?440:880,.15);vib(p?[80,60,80]:60);toast(p?'Pausiert – weiter treten zum Fortsetzen':'Weiter geht’s')}
   tick();
 }
@@ -2443,6 +2584,7 @@ function tick(){
     play.watchWarned=true;
     if(S.settings.watch&&S.settings.watchRemind!==false&&Device.mode==='ble'&&Device.state==='on'&&Device.watch!==1){toast('Keine Uhr verbunden');beep(440,.2);vib([120,80,120])}
   }
+  if(play.free){freeTick(now);playUI();updMini();return}
   if(play.std&&!play.gaveUp){
     extendOpen();
     const bb=play.blocks[blockIndexAt(play.blocks,play.elapsed)];
@@ -2500,8 +2642,8 @@ function playUI(){
   const b=play.blocks[play.i],t=play.elapsed,tin=t-b.t0,target=powerAt(b,t);
   const sec=Math.floor(t);
   if(play.dragT==null&&sec!==play.secDrawn){play.secDrawn=sec;drawPlayChart()}
-  $('#pl-label').textContent=bname(b)+(play.paused?' · Pause':'');
-  $('#pl-rem').textContent=fmtTime(Math.ceil(b.dur-tin));
+  $('#pl-label').textContent=(play.free?`Freie Fahrt · ${FREE_NAME[play.free]}`:bname(b))+(play.paused?' · Pause':'');
+  $('#pl-rem').textContent=play.free?'':fmtTime(Math.ceil(b.dur-tin));
   $('#pl-name').textContent=play.p.name;
   const es=Math.floor(t);$('#pl-el').textContent=fmtTime(es);$('#pl-tr').textContent=play.std&&!play.gaveUp?'offen':'-'+fmtTime(Math.max(0,Math.round(play.total)-es));
   const wn=$('#pl-warn');
@@ -2517,6 +2659,7 @@ function playUI(){
 }
 /* Diagramm im Training: Strich = jetzt (live); beim Ziehen zeigt es die Stelle unter dem Finger samt Block-Info, nach dem Loslassen springt es zurück */
 function drawPlayChart(){
+  if(play.free){drawFreeChart();return}
   const tc=play.dragT!=null?play.dragT:play.elapsed;
   drawChart($('#pl-chart'),play.blocks,play.total,{h:190,cat:play.cat,active:blockIndexAt(play.blocks,tc),cursorT:tc,
     prog:play.std&&!play.gaveUp?`${Math.floor(play.elapsed/60)} min`:`${Math.floor(play.elapsed/60)}/${Math.round(play.total/60)} min`,progDx:0,dimAll:play.showHr,hrs:play.showHr?play.hrs:null,hrZ:play.Z});
@@ -2527,7 +2670,7 @@ $('#pl-hr').addEventListener('click',()=>{play.showHr=!play.showHr;$('#pl-hr').c
   const at=e=>{const g=host._geo;if(!g||!play.total)return;
     play.dragT=clamp((e.clientX-host.getBoundingClientRect().left-10-g.padL)/g.pw,0,1)*play.total;
     drawPlayChart();showBw(info,play.blocks,play.dragT,true,10+g.padL+play.dragT/play.total*g.pw,host.parentNode.clientWidth)};
-  host.addEventListener('pointerdown',e=>{if(!play.running)return;drag=true;try{host.setPointerCapture(e.pointerId)}catch(_){}at(e)});
+  host.addEventListener('pointerdown',e=>{if(!play.running||play.free)return;drag=true;try{host.setPointerCapture(e.pointerId)}catch(_){}at(e)});
   host.addEventListener('pointermove',e=>{if(drag)at(e)});
   const end=()=>{if(!drag)return;drag=false;play.dragT=null;info.style.display='none';play.secDrawn=-1;playUI()};
   ['pointerup','pointercancel'].forEach(n=>host.addEventListener(n,end));
@@ -2542,9 +2685,9 @@ function updMini(){
   if(!show)return;
   el.style.bottom=MB[v];
   const b=play.blocks[play.i];if(!b)return;
-  $('#mp-label').textContent=bname(b)+(play.paused?' · Pause':'');
-  $('#mp-rem').textContent=fmtTime(Math.ceil(b.dur-(play.elapsed-b.t0)));
-  $('#mp-sub').textContent=`${play.p.name} · ${Math.floor(play.elapsed/60)}${play.std&&!play.gaveUp?'':'/'+Math.round(play.total/60)} min`;
+  $('#mp-label').textContent=(play.free?`Freie Fahrt · ${FREE_NAME[play.free]}`:bname(b))+(play.paused?' · Pause':'');
+  $('#mp-rem').textContent=fmtTime(Math.ceil(play.free?play.elapsed-b.t0:b.dur-(play.elapsed-b.t0)));
+  $('#mp-sub').textContent=`${play.p.name} · ${Math.floor(play.elapsed/60)}${play.free||play.std&&!play.gaveUp?'':'/'+Math.round(play.total/60)} min`;
 }
 /* Zonenbogen: 5 gleich lange Segmente über 280° (unten offen); Punkt = aktuelle HF innerhalb ihrer Zone */
 const ARC_A0=-140;
@@ -2649,7 +2792,7 @@ $('#btn-exit').addEventListener('click',askExit);
    kann das Training fortgesetzt oder als Einheit gespeichert werden. Gelöscht wird erst nach Speichern/Verwerfen. */
 function liveSave(){
   if(!play.running||play.i<0||!play.p)return;
-  try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,endWhy:play.endWhy||null,
+  try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,endWhy:play.endWhy||null,free:play.free||null,freeW:play.freeW,
     startedAt:play.startedAt,rec:play.rec,hrs:play.hrs,cat:play.cat,savedAt:Date.now()}))}catch(e){}
 }
 function liveClear(){try{localStorage.removeItem(LIVEK)}catch(e){}}
@@ -2658,10 +2801,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)liveSave()}
 window.addEventListener('pagehide',liveSave);
 function liveRestore(d,start){
   const lastT=d.rec.length?d.rec[d.rec.length-1][0]:-1;
-  Object.assign(play,{p:d.p,blocks:d.blocks,total:d.total,i:-1,elapsed:d.elapsed,paused:true,running:!!start,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
+  Object.assign(play,{free:d.free||null,freeW:d.freeW??null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0});
+  Object.assign(play,{p:d.p,blocks:d.blocks,total:d.total,i:d.free?d.blocks.length-1:-1,elapsed:d.elapsed,paused:true,running:!!start,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
     checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:d.cat,samples:{p:[],h:[]},hrs:d.hrs||[],last:performance.now(),std:d.std,gaveUp:d.gaveUp,pauseSec:d.pauseSec,endWhy:d.endWhy,
     resumeHold:true,rec:d.rec,startedAt:d.startedAt,recOff:Math.round((Date.now()-d.startedAt)/1000)-(lastT+1)});
   if(!start)return;
+  applyPlayMode();
   $('#btn-skip').innerHTML=I(play.std?'flag':'skip',26);$('#btn-skip').setAttribute('aria-label',play.std?'Aufgeben':'Überspringen');$('#pl-warn').style.display='none';
   try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
   Device.active=true;acquireWake();setPauseIcon();$('#pl-ovr').classList.remove('show');
@@ -2676,7 +2821,7 @@ function liveCheck(){
   let m;
   const btn=(cls,txt,fn)=>h('button',{class:'btn '+cls,style:'width:100%;min-height:52px;font-size:15.5px',onclick:fn},txt);
   m=openModal([h('h3',{},'Unterbrochenes Training'),
-    h('p',{},`${d.p.name} · ${fmtTime(Math.round(d.elapsed))} von ${fmtTime(Math.round(d.total))}`),
+    h('p',{},`${d.p.name} · ${fmtTime(Math.round(d.elapsed))}${d.free?'':' von '+fmtTime(Math.round(d.total))}`),
     h('div',{style:'display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:16px'},
       btn('primary','Fortsetzen',()=>{closeModal(m);if(play.running)return;liveRestore(d,true);toast('Pausiert – zum Weiterfahren Play drücken')}),
       btn('','Als Einheit speichern',async()=>{closeModal(m);
@@ -2692,7 +2837,7 @@ function recTick(){
   const on=Device.state==='on',b=play.blocks[play.i];
   play.rec.push([Math.round((Date.now()-play.startedAt)/1000)-(play.recOff||0),Math.round(play.elapsed),
     on&&Device.power!=null?Math.round(Device.power):null,on&&Device.rpm!=null?Math.round(Device.rpm):null,on&&Device.hr?Math.round(Device.hr):null,
-    play.paused||!b?null:snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0]);
+    play.paused||!b?null:play.free?(play.freeW!=null?snap5(play.freeW):null):snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0]);
   if(play.rec.length%10===0)liveSave();
 }
 /* Nachgelieferter Sekundenwert vom ESP (Lücke durch Verbindungsverlust oder gedrosselten Browser): vorhandene Zeile ersetzen, sonst einfügen */
@@ -2712,7 +2857,7 @@ function buildRun(status){
   const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null,max=a=>a.length?Math.max(...a):null;
   const w=col(2,0),hr=col(4,1),c=col(3,0);
   const sm={id:uid(),start:play.startedAt||Date.now()-Math.round(play.elapsed)*1000,end:Date.now(),name:play.p.name,progId:play.p.id,color:play.cat,status,
-    planned:Math.round(play.total),elapsed:Math.round(play.elapsed),moving:act.length,n:rows.length,ftp:S.settings.ftp,hrMax:S.settings.maxHr,lthr:lthr(),
+    planned:play.free?Math.round(play.elapsed):Math.round(play.total),elapsed:Math.round(play.elapsed),moving:act.length,n:rows.length,ftp:S.settings.ftp,hrMax:S.settings.maxHr,lthr:lthr(),
     avgW:avg(w),maxW:max(w),avgHr:avg(hr),maxHr:max(hr),avgRpm:avg(c)};
   { const bd=bodyNow();if(bd.kg||bd.age!=null)sm.body=bd; }
   sm.mmp=meanMax(rows);sm.mmpv=MMP_V;
@@ -2742,7 +2887,12 @@ function testResult(sm,rows,blocks){
   return{kind:'hr',valid:true,dur,val:Math.round(mx)};
 }
 async function storeRun(sm){
-  const ok=await runSave(sm,{id:sm.id,cols:REC_COLS,rows:play.rec,blocks:clone(play.blocks).map(b=>{if(b.o0!=null){b.p0=b.o0;b.p1=b.o1}delete b.o0;delete b.o1;return b})});
+  /* freier Block: Dauer = tatsächliche Fahrzeit, Höhe = Durchschnitt in % FTP; reine freie Fahrt hat gar keine Blöcke */
+  const blocks=play.p.id==='free'?[]:clone(play.blocks).map(b=>{
+    if(b.free){const rs=play.rec.filter(r=>!r[6]&&r[1]>=b.t0&&r[2]!=null),a=rs.length?rs.reduce((x,r)=>x+r[2],0)/rs.length:0;
+      b.dur=Math.max(1,Math.round(play.elapsed-b.t0));b.p0=b.p1=Math.round(a/S.settings.ftp*1000)/10}
+    if(b.o0!=null){b.p0=b.o0;b.p1=b.o1}delete b.o0;delete b.o1;return b});
+  const ok=await runSave(sm,{id:sm.id,cols:REC_COLS,rows:play.rec,blocks});
   if(ok)FtpCalc.request('neue Einheit');
   toast(ok?'Einheit im Logbuch gespeichert':'Speichern fehlgeschlagen');
 }
@@ -2757,9 +2907,11 @@ function stopRun(){
 function leavePlay(){liveClear();play.bypass=true;if(cur()==='play')history.back()}
 async function askExit(){
   if(!play.running)return;
-  const ok=await confirmDialog({title:'Programm abbrechen?',text:'Das Training wird beendet.',ok:'Beenden',cancel:'Weiter fahren',danger:true});
+  const f=!!play.free;
+  const ok=await confirmDialog(f?{title:'Aufhören?',text:'Die Fahrt endet jetzt.',ok:'Aufhören',cancel:'Weiter fahren'}
+    :{title:'Programm abbrechen?',text:'Das Training wird beendet.',ok:'Beenden',cancel:'Weiter fahren',danger:true});
   if(!ok||!play.running)return;
-  const sm=buildRun('aborted');
+  const sm=buildRun(f?'completed':'aborted');
   stopRun();
   if(canAsk(sm)&&await askSaveRun(sm))await storeRun(sm);
   leavePlay();
@@ -2785,7 +2937,7 @@ function autoStart(btn,ms=30000){
 function gatedSave(btn){const cd=autoStart(btn);cd.restart();return{stop:cd.stop,pick:cd.restart}}   // Button immer sichtbar; ohne Slider-Eingabe wird keine Anstrengung gespeichert
 function askSaveRun(sm){return new Promise(res=>{let m,cd;const done=v=>{cd&&cd.stop();closeModal(m);res(v)};
   const ok=h('button',{class:'btn primary',onclick:()=>done(true)},h('span',{},'Speichern'));
-  m=openModal([h('h3',{},'Einheit speichern?'),h('p',{},`${fmtTime(sm.elapsed)} von ${fmtTime(sm.planned)}${sm.avgW!=null?` · Ø ${sm.avgW} W`:''}${sm.avgHr!=null?` · Ø ${sm.avgHr} bpm`:''}`),rpeInput(sm,()=>cd.pick()),
+  m=openModal([h('h3',{},'Einheit speichern?'),h('p',{},`${fmtTime(sm.elapsed)}${sm.planned>sm.elapsed?' von '+fmtTime(sm.planned):''}${sm.avgW!=null?` · Ø ${sm.avgW} W`:''}${sm.avgHr!=null?` · Ø ${sm.avgHr} bpm`:''}`),rpeInput(sm,()=>cd.pick()),
     h('div',{class:'btnrow'},h('button',{class:'btn',onclick:()=>done(false)},'Verwerfen'),ok)],()=>done(false));
   cd=gatedSave(ok)})}
 function endPlay(){stopRun();leavePlay()}
@@ -2795,11 +2947,17 @@ function finishPlay(){
   beep(988,.3);vib([200,100,200]);
   let m,cd;const done=async save=>{if(cd)cd.stop();closeModal(m);if(save)await storeRun(sm);leavePlay()};
   const okBtn=h('button',{class:'btn primary',onclick:()=>done(true)},h('span',{},'Speichern'));
+  const t0=performance.now();
+  const more=!play.std&&h('button',{class:'btn',style:'width:100%;min-height:48px;margin-top:16px',onclick:async()=>{
+    if(cd)cd.stop();const mode=await pickFreeMode();
+    if(!mode){if(cd)cd.pick();return}
+    closeModal(m);resumeAsFree(mode,(performance.now()-t0)/1000)}},'Weiter fahren');
   m=openModal([h('h3',{},'Geschafft!'),h('p',{},play.p.name),
     h('div',{class:'stat'},h('span',{},'Dauer'),h('span',{},fmtTime(play.total))),
     ...(()=>{const tr=sm.test&&testResult(sm,play.rec,play.blocks);return tr?[h('div',{class:'stat tstat '+(tr.valid?'ok':'bad')},h('span',{},tr.kind==='ftp'?'FTP-Ergebnis':'Max. Herzfrequenz'),h('span',{},tr.valid?`${tr.val} ${tr.kind==='ftp'?'W':'bpm'}`:'ungültig'))]:[]})(),
     sm.avgW!=null&&h('div',{class:'stat'},h('span',{},'Ø Leistung'),h('span',{},`${sm.avgW} W · ${Math.round(sm.avgW/S.settings.ftp*100)} % FTP`)),
     sm.avgHr!=null&&h('div',{class:'stat'},h('span',{},'Ø Herzfrequenz'),h('span',{},`${sm.avgHr} bpm`)),
+    more,
     ...(canAsk(sm)   // erst ab 5 Minuten Fahrzeit (Demo-Modus: immer) wird zum Speichern gefragt
       ?[rpeInput(sm,()=>cd&&cd.pick()),
         h('div',{class:'btnrow'},h('button',{class:'btn',onclick:()=>done(false)},'Verwerfen'),okBtn)]
@@ -4566,7 +4724,11 @@ $$('[data-i]').forEach(e=>e.innerHTML=I(e.dataset.i,+e.dataset.s||22));
 document.addEventListener('click',e=>{if(e.target.closest('[data-act="back"]'))history.back()});
 $('#home-avatar').addEventListener('click',()=>switchTab('profile'));
 $$('#nav button').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
-$('#btn-free').addEventListener('click',soon);   // Freie Fahrt: Logik folgt später
+$('#btn-free').addEventListener('click',async()=>{
+  if(play.running){toast('Es läuft bereits ein Training');go('play',{resume:true});return}
+  const mode=await pickFreeMode();
+  if(mode&&!play.running)go('play',{free:mode});
+});
 $('#hrconn').addEventListener('click',()=>{
   const D=Device;
   if(D.state==='on'&&D.mode==='ble'&&D.strap!==2){D.sendFilter();toast('Brustgurt wird 1 min lang gesucht');return}
