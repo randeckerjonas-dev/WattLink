@@ -237,6 +237,17 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .fscroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
 .fscroll::-webkit-scrollbar{display:none}
 .fscroll svg{display:block}
+.mcode{width:100%;min-height:270px;box-sizing:border-box;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;border-radius:14px;border:1px solid rgba(var(--wr),.85);background:rgba(var(--wr),.7);color:var(--ink);padding:10px;resize:vertical;white-space:pre;overflow:auto;outline:none;margin-top:10px}
+.plmodel{margin-top:10px;padding:10px 12px;border-radius:18px}
+.plmodel .mw{font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums;margin-bottom:6px;word-break:break-word}
+.plmodel .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+.plmodel .mrow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;margin:0;padding:0;min-height:0}
+.plmodel .mrow .fi{width:68px;height:32px;font-size:15px;padding:0 4px}
+.plspd{display:none;gap:8px;margin-top:10px}
+.plspd.show{display:flex}
+.plspd>div{flex:1;text-align:center;padding:8px 4px;border-radius:18px}
+.plspd b{display:block;font-size:20px;font-weight:300;font-variant-numeric:tabular-nums}
+.plspd span{font-size:11.5px;color:var(--ink3)}
 /* generic */
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 8px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -660,6 +671,17 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
         <div class="sp"><b id="pl-fw">–</b>Soll W</div>
         <button class="btn glass" data-d="5" aria-label="5 Watt mehr">+5</button><button class="btn glass" data-d="50" aria-label="50 Watt mehr">+50</button>
       </div>
+      <div class="plfree" id="pl-gear">
+        <button class="btn glass" id="gr-dn" aria-label="Leichter schalten">Leichter</button>
+        <div class="sp"><b id="pl-gl">–</b><span id="pl-gv"></span></div>
+        <button class="btn glass" id="gr-up" aria-label="Schwerer schalten">Schwerer</button>
+      </div>
+      <div class="plspd" id="pl-spd">
+        <div class="glass"><b id="pl-v">0,0</b><span>km/h</span></div>
+        <div class="glass"><b id="pl-d">0,00</b><span>km</span></div>
+        <div class="glass" id="pl-ac" style="display:none"><b id="pl-a">0</b><span>Höhenmeter</span></div>
+      </div>
+      <div class="plmodel glass" id="pl-model" style="display:none"></div>
       <div class="rings">
         <div class="glass ring"><svg class="hr-arc" id="pw-arc" viewBox="0 0 100 100"></svg><span data-i="bolt" data-s="22"></span><div class="v" id="r-w">–</div><div class="u" id="r-wu">&nbsp;</div></div>
         <div class="glass ring"><svg class="hr-arc" id="cad-arc" viewBox="0 0 100 100"></svg><span data-i="cycle" data-s="22"></span><div class="v" id="r-c">–</div><div class="u">rpm</div></div>
@@ -760,6 +782,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 <input type="file" id="file" accept=".json,application/json" hidden>
 <input type="file" id="bfile" accept=".json,application/json" hidden>
 <input type="file" id="pfile" accept=".json,application/json" hidden>
+<input type="file" id="mfile" accept=".json,application/json" hidden>
 <input type="file" id="avfile" accept="image/*" hidden>
 <div id="toast" class="glass"></div>
 
@@ -1686,6 +1709,22 @@ const Device={
   sendFilter(){if(this.mode==='ble'&&this.state==='on')this._write(`HRF ${this.filter()}\n`)},
   sendMwOpen(){if(this.mode==='ble'&&this.state==='on')this._write('MWOPEN\n')},
   sendLed(){if(this.mode==='ble'&&this.state==='on')this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`)},
+  /* Modell zum ESP: nur neu laden, wenn sich die Befehlsfolge geändert hat; Werte und Start immer */
+  modelStart(m,reg){
+    const sig=JSON.stringify([m.ops,m.tabs,m.out,m.watch]),w=l=>this._write(l+'\n');
+    this.mv=null;
+    if(this._msig!==sig){
+      w('MCLR');
+      m.tabs.forEach((t,i)=>w(`MT ${i} ${t.length/2} ${t.join(' ')}`));
+      let line='MP';
+      m.ops.forEach(([o,a])=>{const tk=a?`${o}:${+a.toFixed(6)}`:`${o}`;if((line+' '+tk).length>150){w(line);line='MP'}line+=' '+tk});
+      if(line!=='MP')w(line);
+      w(`MN ${m.out} ${m.watch.from} ${m.watch.n}`);
+      this._msig=sig;
+    }
+    m.params.forEach(p=>w(`MR ${p.reg} ${reg[p.reg]}`));
+    w(`MR 2 ${reg[2]}`);w('MRUN 1');
+  },
   emit(){this.listeners.forEach(f=>f(this))},
   async connect(){
     if(this.state!=='off')return;
@@ -1743,7 +1782,7 @@ const Device={
       let i;while((i=this._buf.indexOf('\n'))>=0){this._line(this._buf.slice(0,i).trim());this._buf=this._buf.slice(i+1)}
     });
     this._dev=dev;
-    this.strap=null;this.trainerOk=null;this.watch=null;
+    this.strap=null;this.trainerOk=null;this.watch=null;this._msig=null;this.mv=null;
     this._write(`HRF ${this.filter()}\n`);   // gewünschten Gurt-Namen an den ESP melden
     this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`);
   },
@@ -1756,11 +1795,15 @@ const Device={
     else if(p[0]==='B'&&this._seq!=null){const q=+p[1];if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
     else if(p[0]==='STAT'){this.trainerOk=p[1]==='1';this.strap=+p[2];this.strapName=p.slice(3).join(' ');this.emit()}
     else if(p[0]==='SP'&&this._spWait){const r=this._spWait;this._spWait=null;r(+p[1])}
+    else if(p[0]==='MV'){this.mv=p.slice(1).map(Number)}
     else if(p[0]==='WATCH'){this.watch=+p[1];this.emit()}
     else if(p[0]==='MW'){this.mw={s:+p[1],m:+p[2],w:+p[3],g:(+p[4]||0)/10};this.emit();mwApply()}
   },
   /* Schreibvorgänge nacheinander, damit sich zwei Befehle direkt hintereinander nicht gegenseitig blockieren */
-  _write(t){const rx=this._rx;if(!rx)return;this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(new TextEncoder().encode(t))).catch(()=>{})}
+  _write(t){   // in 20-Byte-Stücken (passt auch bei kleiner MTU), der ESP setzt die Zeile bis zum Zeilenende wieder zusammen
+    const rx=this._rx;if(!rx)return;const b=new TextEncoder().encode(t);
+    for(let i=0;i<b.length;i+=20){const c=b.slice(i,i+20);this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(c)).catch(()=>{})}
+  }
 };
 function updConn(){
   const st=Device.state,p=$('#conn');
@@ -1862,7 +1905,7 @@ function toggleRow(label,get,set,rebuild){
 function field(label,o){
   const kind=o.kind||'num',cb=o.cb||(()=>{});
   const inp=h('input',{type:'text',inputmode:kind==='dur'?'text':'decimal',class:'fi',placeholder:'–'});
-  const show=()=>{inp.value=o.empty&&o.empty()?'':kind==='dur'?fmtTime(o.get()):num1(o.get())};
+  const show=()=>{inp.value=o.empty&&o.empty()?'':kind==='dur'?fmtTime(o.get()):o.fmt?o.fmt(o.get()):num1(o.get())};
   const apply=v=>{v=clamp(v,o.min??0,o.max??100000);o.set(v);show();cb()};
   const step=o.step||1;
   inp.addEventListener('change',()=>{
@@ -2379,7 +2422,7 @@ $('#file').addEventListener('change',async e=>{
 });
 
 /* ───────── Play ───────── */
-const play={p:null,blocks:[],total:0,i:-1,elapsed:0,paused:false,running:false,finished:false,last:0,timer:null,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],showHr:false,auto:false,zeroSince:0,rec:[],startedAt:0,recT:null,free:null,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0};
+const play={p:null,blocks:[],total:0,i:-1,elapsed:0,paused:false,running:false,finished:false,last:0,timer:null,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],showHr:false,auto:false,zeroSince:0,rec:[],startedAt:0,recT:null,free:null,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0,bike:{v:0,dist:0,gain:0},bikeAt:0,slope:false,gear:null};
 let wake=null,actx=null;
 async function acquireWake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
 function releaseWake(){try{wake&&wake.release()}catch(e){}wake=null}
@@ -2402,7 +2445,7 @@ V.play={
     play.dragT=null;$('#pl-info').style.display='none';
     Object.assign(play,{p,blocks:clone(c.blocks),total:c.total,i:-1,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:catColor(p),samples:{p:[],h:[]},hrs:[],last:performance.now()});
     if(!play.total){toast('Programm ist leer');play.running=false;history.back();return}
-    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false,free:null,freeW:null});
+    Object.assign(play,{std:p.std||null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false,free:null,freeW:null,bike:{v:0,dist:0,gain:0},bikeAt:0,slope:false,gear:null});
     applyPlayMode();
     $('#btn-skip').innerHTML=I(play.std?'flag':'skip',26);$('#btn-skip').setAttribute('aria-label',play.std?'Aufgeben':'Überspringen');$('#pl-warn').style.display='none';
     if(play.std==='hr'&&!Device.hr)toast('Ohne Brustgurt kann kein Maximalpuls bestimmt werden');
@@ -2420,10 +2463,347 @@ V.play={
   },
   redraw(){play.secDrawn=-1;playUI()}
 };
+/* ───────── Modelle für „RPM gesteuert“ ─────────
+   Ein Modell ist ein kurzer Formeltext. Die App übersetzt ihn in eine Befehlsfolge (Stack-Maschine) und schickt sie dem ESP,
+   der damit jede Sekunde die Zielwatt ausrechnet. Dieselbe Maschine läuft hier für den Demo-Modus (und zum Prüfen des Textes).
+   Eingänge: rpm, p (Watt), ftp, grade (% Steigung), sp (zuletzt gesetzte Watt), hr, t (s seit Start), dt.
+   Ausgang: die Größe „target“ (Watt). „param name = Zahl“ ist ein Wert, der im Entwicklungsmodus auch während der Fahrt änderbar ist. */
+const MODEL_STD=`# Standardmodell: Die Leistung folgt der Trittfrequenz.
+# Zu jeder Leistung gehört eine Wohlfühl-Trittfrequenz rs. Ist die geglättete rpm höher, steigt die Leistung, ist sie niedriger, sinkt sie.
+param kp = 2.5      # W je rpm Abweichung und Sekunde
+param kd = 1        # W je rpm/s (steigende rpm: gleich mehr Leistung)
+param tau_r = 2     # s, Glättung der rpm (Messfehler des Daum)
+param tau_d = 3     # s, Glättung der Ableitung
+param kgr = 0       # rpm, um die rs je % Steigung sinkt
+rpm_s = ema(rpm, tau_r)
+drpm = der(rpm, tau_d)
+pc = p / ftp * 100
+rs = interp(pc, 20,75, 40,78, 60,83, 80,87, 100,90, 120,100, 200,106) - kgr * grade
+e = rpm_s - rs
+target = clamp(p + kp * e + kd * drpm, 25, 800)
+`;
+const M_IN=['rpm','p','ftp','grade','sp','hr','t','dt'];
+const M_EFF=[0,1,1,-1,-1,-1,-1,-1,0,-1,-1,-2,0,-1,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,0,-2,-1,-1,0];   // Änderung der Stapelhöhe je Befehl
+const M_LIM={prog:320,reg:48,st:48,tab:6,pair:12,stack:16};
+const M_FN={min:[2,9],max:[2,10],clamp:[3,11],abs:[1,12],pow:[2,13],exp:[1,14],sqrt:[1,15],ln:[1,16],if:[3,26]};
+const M_RESERVED=new Set([...M_IN,...Object.keys(M_FN),'ema','der','interp','param','and','or','not']);
+function modelCompile(code){
+  const err=(ln,msg)=>{throw new Error((ln?`Zeile ${ln}: `:'')+msg)};
+  const stmts=[];
+  code.split(/\r?\n/).forEach((raw,i)=>raw.replace(/#.*$/,'').split(';').forEach(s=>{if(s.trim())stmts.push({ln:i+1,src:s.trim()})}));
+  const lex=(src,ln)=>{
+    const t=[],re=/\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(<=|>=|==|!=|[-+*\/^(),<>=]))/y;
+    let pos=0;
+    while(pos<src.length){
+      re.lastIndex=pos;const m=re.exec(src);
+      if(!m){if(/^\s*$/.test(src.slice(pos)))break;err(ln,`Unbekanntes Zeichen „${src.slice(pos).trim()[0]}“`)}
+      pos=re.lastIndex;
+      t.push(m[1]!==undefined?{k:'n',v:parseFloat(m[1])}:m[2]!==undefined?{k:'i',v:m[2]}:{k:'o',v:m[3]});
+    }
+    return t;
+  };
+  const names={};M_IN.forEach((n,i)=>{names[n]=i});
+  const params=[],vars=[];let nextReg=M_IN.length;
+  const lexed=stmts.map(s=>({ln:s.ln,T:lex(s.src,s.ln)}));
+  /* 1. Durchgang: Parameter */
+  lexed.forEach(({ln,T})=>{
+    if(!(T[0]&&T[0].k==='i'&&T[0].v==='param'))return;
+    if(!(T[1]&&T[1].k==='i'&&T[2]&&T[2].v==='='))err(ln,'Form: param name = Zahl');
+    const nm=T[1].v;if(M_RESERVED.has(nm)||names[nm]!==undefined)err(ln,`„${nm}“ ist schon vergeben`);
+    let i=3,sg=1;if(T[i]&&T[i].v==='-'){sg=-1;i++}
+    if(!T[i]||T[i].k!=='n'||T.length!==i+1)err(ln,'Nach „=“ muss eine Zahl stehen');
+    names[nm]=nextReg;params.push({name:nm,def:sg*T[i].v,reg:nextReg});nextReg++;
+  });
+  if(nextReg>M_LIM.reg)err(0,'Zu viele Parameter');
+  /* 2. Durchgang: Formeln */
+  const ops=[],tabs=[];let nst=0,dep=0,maxDep=0,T,P,ln;
+  const emit=(op,arg)=>{ops.push([op,arg||0]);dep+=M_EFF[op];if(dep>maxDep)maxDep=dep};
+  const peek=()=>T[P],isO=v=>peek()&&peek().k==='o'&&peek().v===v,isK=v=>peek()&&peek().k==='i'&&peek().v===v;
+  const expectO=v=>{if(!isO(v))err(ln,`„${v}“ erwartet`);P++};
+  const constNum=()=>{let sg=1;if(isO('-')){sg=-1;P++}const t=T[P++];if(!t||t.k!=='n')err(ln,'In interp() müssen die Wertepaare feste Zahlen sein');return sg*t.v};
+  const pOr=()=>{pAnd();while(isK('or')){P++;pAnd();emit(24)}};
+  const pAnd=()=>{pNot();while(isK('and')){P++;pNot();emit(23)}};
+  const pNot=()=>{if(isK('not')){P++;pNot();emit(25)}else pCmp()};
+  const CMP={'<':17,'>':18,'<=':19,'>=':20,'==':21,'!=':22};
+  const pCmp=()=>{pAdd();if(peek()&&peek().k==='o'&&CMP[peek().v]){const o=CMP[T[P++].v];pAdd();emit(o)}};
+  const pAdd=()=>{pMul();while(isO('+')||isO('-')){const o=T[P++].v==='+'?4:5;pMul();emit(o)}};
+  const pMul=()=>{pUn();while(isO('*')||isO('/')){const o=T[P++].v==='*'?6:7;pUn();emit(o)}};
+  const pUn=()=>{if(isO('-')){P++;pUn();emit(8)}else if(isO('+')){P++;pUn()}else pPow()};
+  const pPow=()=>{pPrim();if(isO('^')){P++;pUn();emit(13)}};
+  const call=nm=>{
+    if(M_FN[nm]){const[n,op]=M_FN[nm];for(let a=0;a<n;a++){if(a)expectO(',');pOr()}expectO(')');emit(op);return}
+    if(nm==='ema'||nm==='der'){pOr();expectO(',');pOr();expectO(')');const base=nst;nst+=nm==='ema'?2:3;emit(nm==='ema'?27:28,base);return}
+    if(nm==='interp'){
+      pOr();const xs=[];while(isO(',')){P++;xs.push(constNum())}expectO(')');
+      if(xs.length<4||xs.length%2)err(ln,'interp(x, x1,y1, x2,y2, …) braucht mindestens zwei Wertepaare');
+      for(let i=2;i<xs.length;i+=2)if(xs[i]<=xs[i-2])err(ln,'In interp() müssen die x-Werte aufsteigen');
+      if(xs.length/2>M_LIM.pair)err(ln,`interp() erlaubt höchstens ${M_LIM.pair} Wertepaare`);
+      tabs.push(xs);emit(29,tabs.length-1);return;
+    }
+    err(ln,`Unbekannte Funktion „${nm}“`);
+  };
+  const pPrim=()=>{
+    const t=T[P++];if(!t)err(ln,'Ausdruck unvollständig');
+    if(t.k==='n'){emit(1,t.v);return}
+    if(t.k==='o'&&t.v==='('){pOr();expectO(')');return}
+    if(t.k==='i'){
+      if(isO('(')){P++;call(t.v);return}
+      const r=names[t.v];if(r===undefined)err(ln,`Unbekannte Größe „${t.v}“ (erst definieren, dann benutzen)`);
+      emit(2,r);return;
+    }
+    err(ln,`Unerwartet: „${t.v}“`);
+  };
+  lexed.forEach(s=>{
+    ln=s.ln;T=s.T;P=0;
+    if(T[0]&&T[0].k==='i'&&T[0].v==='param')return;
+    if(T.length<3||T[0].k!=='i'||T[1].v!=='=')err(ln,'Form: name = Formel');
+    const nm=T[0].v;
+    if(M_RESERVED.has(nm))err(ln,`„${nm}“ ist ein Eingang oder Wort der Sprache und kann nicht überschrieben werden`);
+    if(params.some(q=>q.name===nm))err(ln,`„${nm}“ ist ein Parameter und wird oben festgelegt`);
+    P=2;dep=0;pOr();
+    if(P<T.length)err(ln,`Unerwartet: „${T[P].v}“`);
+    let r=names[nm];
+    if(r===undefined){r=nextReg++;if(r>=M_LIM.reg)err(ln,'Zu viele Größen');names[nm]=r;vars.push({name:nm,reg:r})}
+    emit(3,r);
+  });
+  if(names.target===undefined||!vars.some(v=>v.name==='target'))err(0,'Das Modell braucht eine Zeile „target = …“ (Zielwatt)');
+  if(ops.length>M_LIM.prog)err(0,`Modell zu lang (${ops.length} von ${M_LIM.prog} Befehlen)`);
+  if(nst>M_LIM.st)err(0,'Zu viele Glättungen');
+  if(tabs.length>M_LIM.tab)err(0,`Höchstens ${M_LIM.tab} interp()-Tabellen`);
+  if(maxDep>M_LIM.stack)err(0,'Ein Ausdruck ist zu verschachtelt');
+  const wn=Math.min(8,vars.length);
+  return{ops,tabs,params,vars,out:names.target,nreg:nextReg,nst,watch:{from:vars[vars.length-wn].reg,n:wn,names:vars.slice(-wn).map(v=>v.name)}};
+}
+/* Rechner: gleiche Befehle und gleiche Rechenregeln wie die Firmware (mExec in WattLink7.ino) */
+function modelExec(m,reg,st,dt){
+  const stk=[],pop=()=>stk.length?stk.pop():0,fin=v=>Number.isFinite(v)?v:0,al=tau=>tau<=0?1:1-Math.exp(-dt/tau);
+  for(const[op,arg]of m.ops){
+    const a=Math.trunc(arg);let x,y,z;
+    switch(op){
+      case 1:stk.push(arg);break;
+      case 2:stk.push(a>=0&&a<M_LIM.reg?reg[a]:0);break;
+      case 3:x=pop();if(a>=0&&a<M_LIM.reg)reg[a]=x;break;
+      case 4:y=pop();x=pop();stk.push(x+y);break;
+      case 5:y=pop();x=pop();stk.push(x-y);break;
+      case 6:y=pop();x=pop();stk.push(x*y);break;
+      case 7:y=pop();x=pop();stk.push(y===0?0:x/y);break;
+      case 8:x=pop();stk.push(-x);break;
+      case 9:y=pop();x=pop();stk.push(x<y?x:y);break;
+      case 10:y=pop();x=pop();stk.push(x>y?x:y);break;
+      case 11:z=pop();y=pop();x=pop();stk.push(x<y?y:x>z?z:x);break;
+      case 12:x=pop();stk.push(Math.abs(x));break;
+      case 13:y=pop();x=pop();stk.push(fin(Math.pow(x,y)));break;
+      case 14:x=pop();stk.push(fin(Math.exp(x)));break;
+      case 15:x=pop();stk.push(x>0?Math.sqrt(x):0);break;
+      case 16:x=pop();stk.push(x>0?Math.log(x):0);break;
+      case 17:y=pop();x=pop();stk.push(x<y?1:0);break;
+      case 18:y=pop();x=pop();stk.push(x>y?1:0);break;
+      case 19:y=pop();x=pop();stk.push(x<=y?1:0);break;
+      case 20:y=pop();x=pop();stk.push(x>=y?1:0);break;
+      case 21:y=pop();x=pop();stk.push(x===y?1:0);break;
+      case 22:y=pop();x=pop();stk.push(x!==y?1:0);break;
+      case 23:y=pop();x=pop();stk.push(x!==0&&y!==0?1:0);break;
+      case 24:y=pop();x=pop();stk.push(x!==0||y!==0?1:0);break;
+      case 25:x=pop();stk.push(x===0?1:0);break;
+      case 26:z=pop();y=pop();x=pop();stk.push(x!==0?y:z);break;
+      case 27:y=pop();x=pop();
+        if(st[a+1]===0){st[a]=x;st[a+1]=1}else st[a]+=al(y)*(x-st[a]);
+        stk.push(st[a]);break;
+      case 28:y=pop();x=pop();
+        if(st[a+2]===0){st[a]=x;st[a+1]=0;st[a+2]=1}
+        else{const raw=dt>0?(x-st[a])/dt:0;st[a+1]+=al(y)*(raw-st[a+1]);st[a]=x}
+        stk.push(st[a+1]);break;
+      case 29:{x=pop();const tb=m.tabs[a],n=tb.length/2;
+        if(x<=tb[0])stk.push(tb[1]);else if(x>=tb[2*n-2])stk.push(tb[2*n-1]);
+        else{let k=1;while(k<n-1&&x>tb[2*k])k++;
+          const dx=tb[2*k]-tb[2*k-2];
+          stk.push(dx===0?tb[2*k+1]:tb[2*k-1]+(tb[2*k+1]-tb[2*k-1])*(x-tb[2*k-2])/dx)}
+        break}
+    }
+  }
+  return fin(reg[m.out]);
+}
+const Model={
+  cache:null,reg:new Array(M_LIM.reg).fill(0),st:new Array(M_LIM.st).fill(0),t:0,
+  code(){const c=S.settings.model&&S.settings.model.code;return c||MODEL_STD},
+  vals(){return(S.settings.model&&S.settings.model.vals)||{}},
+  compiled(){
+    const c=this.code();
+    if(!this.cache||this.cache.code!==c){try{this.cache={code:c,m:modelCompile(c)}}catch(e){this.cache={code:c,err:e.message}}}
+    return this.cache;
+  },
+  val(p){const v=this.vals()[p.name];return v!=null?v:p.def},
+  setCode(code){const m=Object.assign({},S.settings.model,{code:code===MODEL_STD?null:code});S.settings.model=m;save()},
+  setVal(name,v){
+    S.settings.model=Object.assign({},S.settings.model,{vals:Object.assign({},this.vals(),{[name]:v})});save();
+    const c=this.compiled();if(c.err)return;const p=c.m.params.find(q=>q.name===name);if(!p)return;
+    this.reg[p.reg]=v;
+    if(Device.mode==='ble'&&Device.state==='on')Device._write(`MR ${p.reg} ${v}\n`);
+  },
+  /* Start oder Weiterfahren: Zustand zurücksetzen, Modell und Werte zum ESP */
+  start(){
+    const c=this.compiled();if(c.err){toast('Modell fehlerhaft – siehe Entwicklung');return false}
+    const m=c.m;this.reg.fill(0);this.st.fill(0);this.t=0;
+    m.params.forEach(p=>{this.reg[p.reg]=this.val(p)});this.reg[2]=S.settings.ftp;
+    if(Device.mode==='ble'&&Device.state==='on')Device.modelStart(m,this.reg);
+    return true;
+  },
+  stop(){if(Device.mode==='ble'&&Device.state==='on')Device._write('MRUN 0\n')},
+  /* Demo-Modus: ein Rechenschritt mit den Messwerten (im BLE-Betrieb rechnet der ESP) */
+  step(rpm,p,hr,grade){
+    const c=this.compiled();if(c.err)return null;const m=c.m,r=this.reg;
+    r[0]=rpm;r[1]=p;r[3]=grade;r[4]=Device._sim?Device._sim.setpoint:p;r[5]=hr;r[6]=this.t;r[7]=1;this.t+=1;
+    return modelExec(m,r,this.st,1);
+  },
+  watch(){const c=this.compiled();if(c.err)return[];return c.m.watch.names.map((n,i)=>[n,this.reg[c.m.watch.from+i]])}
+};
+/* „RPM gesteuert“: Zielwatt übernehmen (Demo: selbst rechnen und setzen, BLE: ESP meldet sie mit MV) */
+function rpmTick(){
+  if(play.paused||Device.state!=='on')return;
+  if(Device.mode==='sim'){
+    if(Device.rxAt===play.mRx||!(Device.rpm>0))return;
+    play.mRx=Device.rxAt;
+    const t=Model.step(Device.rpm,Device.power||0,Device.hr||0,0);if(t==null)return;
+    const w=snap5(clamp(Math.round(t),25,800));Device.setPower(w);play.freeW=w;play.mv=Model.watch();
+  }else if(Device.mv){
+    const c=Model.compiled();play.freeW=snap5(Device.mv[0]);
+    play.mv=c.err?[]:c.m.watch.names.map((n,i)=>[n,Device.mv[1+i]]);
+  }
+  modelPanelUpd();
+}
+/* ───────── Gänge ─────────
+   Das virtuelle Rad (siehe bikeStep) liefert Geschwindigkeit v. Mit der Übersetzung i = Kettenblatt / Ritzel gehört dazu die Soll-Trittfrequenz
+   rpm_virt = v · 60 / (Radumfang · i). Der Daum bekommt die Watt  P = F·v  (Fahrwiderstand mal Geschwindigkeit, unabhängig vom Gang)
+   + Kp · (rpm − rpm_virt)  (zu hohe rpm: mehr Last)  + Trägheitsterm −J·ω·dω/dt der Soll-rpm. Kein I-Anteil.
+   Beim Schalten springt rpm_virt; die Soll-rpm läuft darum in t_Schalt Sekunden linear zum neuen Wert, der Trägheitsterm
+   bremst/entlastet den Daum genau so, dass seine Schwungmasse in dieser Zeit die rpm ändert, wenn der Fahrer dieselbe Leistung weitertritt. */
+const GEAR_RINGS={'50/34':[34,50],'52/36':[36,52],'53/39':[39,53],'1×42':[42]};
+const GEAR_CASS={'11-28':[11,12,13,14,15,17,19,21,24,28],'11-30':[11,12,13,14,16,18,20,22,25,30],'11-32':[11,12,13,14,16,18,20,22,25,28,32],
+  '11-34':[11,12,13,14,15,17,19,21,24,27,30,34],'12-25':[12,13,14,15,16,17,19,21,23,25]};
+const GEAR_DEF={kp:2,tauR:2,J:2,tShift:3,wheel:2.105,cross:3};
+const gearP=()=>Object.assign({},GEAR_DEF,(S.settings.gear&&S.settings.gear.p)||{});
+const gearSel=()=>Object.assign({ring:'53/39',cass:'11-30'},S.settings.gear);
+/* alle Kombinationen nach Übersetzung sortiert; Schräglauf (kleines Blatt mit den kleinsten, großes mit den größten Ritzeln) und fast gleiche Gänge (< 3 %) entfallen */
+function gearList(ringKey,cassKey,cross){
+  const rings=GEAR_RINGS[ringKey],cogs=GEAR_CASS[cassKey],n=cogs.length,all=[];
+  rings.forEach((f,ri)=>cogs.forEach((r,ci)=>{
+    if(rings.length>1&&((ri===0&&ci<cross)||(ri===rings.length-1&&ci>n-1-cross)))return;
+    all.push({f,r,ratio:f/r,label:`${f}×${r}`});
+  }));
+  all.sort((a,b)=>a.ratio-b.ratio);
+  const out=[];all.forEach(g=>{const l=out[out.length-1];if(!l||g.ratio/l.ratio>=1.03)out.push(g)});
+  return out;
+}
+function gearInit(idx){
+  const sel=gearSel(),list=gearList(sel.ring,sel.cass,gearP().cross);
+  let k=0,best=1e9;list.forEach((g,i)=>{const d=Math.abs(g.ratio-3);if(d<best){best=d;k=i}});
+  play.gear={list,idx:idx!=null?clamp(idx,0,list.length-1):k,shift:null,refPrev:null,refNow:null,rpmS:null,rx:null,at:0};
+}
+const gearRef=()=>{const g=play.gear;return play.bike.v*60/(gearP().wheel*g.list[g.idx].ratio)};
+function shiftGear(d){
+  const g=play.gear;if(!g||!play.running||play.paused)return;
+  const n=clamp(g.idx+d,0,g.list.length-1);
+  if(n===g.idx){vib([8,40,8]);return}
+  g.shift={t0:performance.now(),from:g.refNow!=null?g.refNow:gearRef()};g.idx=n;vib(15);gearUI();
+}
+function gearUI(){
+  const g=play.gear;if(!g)return;const c=g.list[g.idx];
+  $('#pl-gl').textContent=c.label;$('#pl-gv').textContent=`Übersetzung ${c.ratio.toFixed(2).replace('.',',')}`;
+  $('#gr-dn').classList.toggle('off',g.idx===0);$('#gr-up').classList.toggle('off',g.idx===g.list.length-1);
+}
+/* ein Reglerschritt je neuer Messung des Daum (1 Hz) */
+function gearTick(now){
+  const g=play.gear;
+  if(!g||play.paused||Device.state!=='on'||Device.rxAt===g.rx)return;
+  g.rx=Device.rxAt;
+  const gp=gearP(),dt=clamp((now-(g.at||now-1000))/1000,.5,2);g.at=now;
+  const rpm=Device.rpm||0;
+  g.rpmS=g.rpmS==null?rpm:g.rpmS+(gp.tauR<=0?1:1-Math.exp(-dt/gp.tauR))*(rpm-g.rpmS);
+  const v=play.bike.v;let ref=gearRef();
+  if(g.shift){const fr=Math.min(1,(now-g.shift.t0)/(gp.tShift*1000));ref=g.shift.from+(ref-g.shift.from)*fr;if(fr>=1)g.shift=null}
+  const dref=g.refPrev==null?0:(ref-g.refPrev)*Math.PI/30/dt;g.refPrev=g.refNow=ref;
+  const F=bikeResist(v,bikeGrade()),pF=F*v,pFb=gp.kp*(g.rpmS-ref),pJ=clamp(-gp.J*(ref*Math.PI/30)*dref,-300,300);
+  const w=rpm<5?25:snap5(clamp(Math.round(pF+pFb+pJ),25,800));
+  sendW(w);play.freeW=w;
+  play.mv=[['rpm_virt',ref],['rpm',g.rpmS],['F',F],['P_F',pF],['P_Kp',pFb],['P_J',pJ]];
+}
+function gearReset(){const g=play.gear;if(g){g.rpmS=null;g.refPrev=g.refNow=null;g.shift=null;g.rx=null;g.at=0}}
+/* Auswahl vor dem Start: Kettenblätter und Kassette */
+function pickGears(){
+  return new Promise(res=>{
+    let m;const sel=gearSel(),st={ring:sel.ring,cass:sel.cass};
+    const done=v=>{closeModal(m);res(v)};
+    const grp=(title,opts,key)=>{
+      const row=h('div',{style:'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px'});
+      const paint=()=>[...row.children].forEach(b=>b.classList.toggle('primary',b.dataset.k===st[key]));
+      Object.keys(opts).forEach(k=>row.append(h('button',{class:'btn','data-k':k,style:'flex:1 0 auto;min-height:42px',onclick:()=>{st[key]=k;paint()}},k)));
+      paint();return h('div',{style:'margin-top:14px'},h('div',{class:'hint',style:'margin:0'},title),row);
+    };
+    m=openModal([h('h3',{},'Gänge'),grp('Kettenblätter',GEAR_RINGS,'ring'),grp('Kassette',GEAR_CASS,'cass'),
+      h('div',{class:'btnrow',style:'margin-top:18px'},h('button',{class:'btn',onclick:()=>done(null)},'Abbrechen'),
+        h('button',{class:'btn primary',onclick:()=>{S.settings.gear=Object.assign({},S.settings.gear,st);save();done(st)}},'Weiter'))],()=>done(null));
+  });
+}
+/* Trägheit des Daum messen: Daum auf 25 W, Fahrer tritt an und hört auf. Bei konstanter Bremsleistung P gilt ω² = ω₀² − (2P/J)·t,
+   also J = 2P / Steigung von ω² über die Zeit. */
+function measureInertia(){
+  if(Device.state!=='on'){toast('Nicht verbunden');return}
+  if(play.running){toast('Während einer Fahrt nicht möglich');return}
+  const smp=[];let phase=0,tmr=null,m;
+  const info=h('p',{},'Auf etwa 100 rpm treten, dann die Beine ruhen lassen.');
+  const stop=()=>{clearInterval(tmr);Device.setPower(IDLE_W);Device.active=false;closeModal(m)};
+  const fin=()=>{
+    clearInterval(tmr);Device.setPower(IDLE_W);Device.active=false;
+    const pts=smp.filter(s=>s.rpm>=25&&s.rpm<=85);
+    if(pts.length<3){info.textContent=`Zu wenige Messwerte (${pts.length}). Der Daum bremst zu schnell oder du hast zu früh gestoppt.`;return}
+    const n=pts.length,t0=pts[0].t,xs=pts.map(p=>p.t-t0),ys=pts.map(p=>(p.rpm*Math.PI/30)**2);
+    const mx=xs.reduce((a,b)=>a+b)/n,my=ys.reduce((a,b)=>a+b)/n;
+    const sl=xs.reduce((a,x,i)=>a+(x-mx)*(ys[i]-my),0)/xs.reduce((a,x)=>a+(x-mx)**2,0);
+    if(!(sl<0)){info.textContent='Kein Abfall erkennbar.';return}
+    const J=Math.round(2*25/-sl*100)/100;
+    info.textContent=`Trägheit J ≈ ${String(J).replace('.',',')} kg·m² (${n} Messwerte${n<5?', ungenau':''})`;
+    btn.textContent='Übernehmen';btn.onclick=()=>{S.settings.gear=Object.assign({},S.settings.gear,{p:Object.assign({},gearP(),{J})});save();toast('J übernommen');stop();render()};
+  };
+  const btn=h('button',{class:'btn primary',onclick:stop},'Abbrechen');
+  m=openModal([h('h3',{},'Trägheit messen'),info,h('div',{class:'btnrow',style:'margin-top:16px'},btn)],stop);
+  Device.active=true;Device.setPower(25);
+  let last=null;
+  tmr=setInterval(()=>{
+    if(Device.rxAt===last)return;last=Device.rxAt;const r=Device.rpm||0;
+    if(phase===0){if(r>=95){phase=1;info.textContent='Jetzt aufhören zu treten …'}}
+    else if(phase===1){if(smp.length&&r>smp[smp.length-1].rpm+3)smp.length=0;smp.push({t:performance.now()/1000,rpm:r});if(r<20||smp.length>40){phase=2;fin()}}
+  },200);
+}
+/* Entwicklungsmodus: Werte auf der Play-Seite, auch während der Fahrt änderbar (Modellparameter bzw. Regler und virtuelles Rad) */
+const gearSet=k=>v=>{S.settings.gear=Object.assign({},S.settings.gear,{p:Object.assign({},gearP(),{[k]:v})});save()};
+const bikeSet=k=>v=>{S.settings.bike=Object.assign({},S.settings.bike,{[k]:v});save()};
+function devRows(){
+  if(play.free==='rpm'){const c=Model.compiled();return c.err?null:c.m.params.map(p=>({n:p.name,get:()=>Model.val(p),set:v=>Model.setVal(p.name,v)}))}
+  const gp=gearP(),bp=bikeP();
+  return[['Kp','kp'],['tau_rpm','tauR'],['J','J'],['t_Schalt','tShift'],['Umfang','wheel']].map(([n,k])=>({n,get:()=>gearP()[k],set:gearSet(k)}))
+    .concat([['Crr','crr'],['CdA','cda'],['ρ','rho'],['Rad kg','bikeKg']].map(([n,k])=>({n,get:()=>bikeP()[k],set:bikeSet(k)})));
+}
+function modelPanelBuild(){
+  const host=$('#pl-model');host.innerHTML='';
+  const rows=devRows();
+  if(!rows){host.append(h('div',{class:'hint',style:'margin:0'},'Modellfehler: '+Model.compiled().err));return}
+  host.append(h('div',{class:'mw',id:'pl-mw'}),h('div',{class:'pgrid'},
+    ...rows.map(r=>{
+      const inp=h('input',{class:'fi',type:'text',inputmode:'decimal',value:String(r.get()),'aria-label':r.n});
+      inp.addEventListener('change',()=>{const v=parseFloat(inp.value.replace(',','.'));if(isNaN(v)){inp.value=String(r.get());return}r.set(v)});
+      inp.addEventListener('focus',()=>setTimeout(()=>inp.select(),0));
+      return h('div',{class:'mrow'},h('span',{},r.n),inp);
+    })));
+}
+function modelPanelUpd(){
+  const el=$('#pl-mw');if(!el||!play.mv)return;
+  el.textContent=`Ziel ${play.freeW??'–'} W · `+play.mv.map(([n,v])=>`${n} ${(+v).toFixed(1)}`).join(' · ');
+}
+
 /* ───────── Freie Fahrt ─────────
    Eine freie Fahrt ist ein einziger Block ohne Ende (phase 'free'); play.free nennt den Modus: 'manual' (weitere Modi folgen).
    Nach einem fertigen Programm hängt „Weiter fahren“ diesen Block an – dieselbe Aktivität läuft weiter. */
-const FREE_NAME={manual:'Manuell'};
+const FREE_NAME={manual:'Manuell',rpm:'RPM gesteuert',gear:'Gänge'};
 const freeBlock=t0=>({phase:'free',kind:'free',free:true,label:'Freie Fahrt',name:'Freie Fahrt',dur:1e9,p0:0,p1:0,t0:t0||0});
 function pickFreeMode(){
   return new Promise(res=>{
@@ -2431,7 +2811,7 @@ function pickFreeMode(){
     const b=(t,fn,cls='')=>h('button',{class:'btn '+cls,style:'width:100%;min-height:52px;font-size:15.5px',onclick:fn},t);
     m=openModal([h('h3',{},'Freie Fahrt'),h('p',{},'Welcher Modus?'),
       h('div',{style:'display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:16px'},
-        b('Manuell',()=>done('manual'),'primary'),b('RPM gesteuert',()=>toast('RPM gesteuert folgt')),b('Gänge',()=>toast('Gänge folgt')),b('Abbrechen',()=>done(null)))],()=>done(null));
+        b('Manuell',()=>done('manual'),'primary'),b('RPM gesteuert',()=>done('rpm')),b('Gänge',async()=>{if(await pickGears())done('gear')}),b('Abbrechen',()=>done(null)))],()=>done(null));
   });
 }
 function startFree(mode){
@@ -2439,15 +2819,16 @@ function startFree(mode){
   const b=freeBlock(0);b.i=0;
   Object.assign(play,{p:{id:'free',name:'Freie Fahrt'},blocks:[b],total:1e9,i:0,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
     checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:C.none,samples:{p:[],h:[]},hrs:[],last:performance.now(),std:null,gaveUp:false,pauseSec:0,endWhy:null,watchWarned:false,
-    free:mode,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0});
+    free:mode,freeW:null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0,bike:{v:0,dist:0,gain:0},bikeAt:0,slope:false,gear:null});
   $('#pl-warn').style.display='none';
   try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
   Device.active=true;acquireWake();
   setPauseIcon();$('#pl-ovr').classList.remove('show');
   $('#pl-dbg').style.display=Device.mode==='sim'&&Device.state==='on'?'flex':'none';
   if(Device.state!=='on')toast('Nicht verbunden – Fahrt läuft ohne Gerät');
-  play.rec=[];play.recOff=0;play.startedAt=Date.now();
+  play.rec=[];play.recOff=0;play.startedAt=Date.now();play.mRx=null;
   applyPlayMode();buildArcs();
+  if(mode==='rpm')Model.start();
   clearInterval(play.timer);play.timer=setInterval(tick,250);tick();
   clearInterval(play.recT);play.recT=setInterval(recTick,1000);
   Music.start();startRaf();
@@ -2462,20 +2843,68 @@ function resumeAsFree(mode,pausedSec){
   clearInterval(play.timer);play.timer=setInterval(tick,250);
   clearInterval(play.recT);play.recT=setInterval(recTick,1000);
   Music.start();startRaf();
-  applyPlayMode();tick();
+  play.mRx=null;applyPlayMode();if(mode==='rpm')Model.start();tick();
 }
+/* Moduswechsel während der Fahrt: Tippen auf die Modus-Zeile */
+async function switchFree(){
+  if(!play.running||!play.free)return;
+  const m=await pickFreeMode();
+  if(!m||m===play.free||!play.running)return;
+  if(play.free==='rpm')Model.stop();
+  Object.assign(play,{free:m,freeW:null,freeAt:0,freeBusy:false,freePend:0,mRx:null,gear:null});
+  if(m==='rpm'&&!play.paused)Model.start();
+  applyPlayMode();playUI();
+}
+$('#gr-dn').addEventListener('click',()=>shiftGear(-1));$('#gr-up').addEventListener('click',()=>shiftGear(1));
+$('#pl-label').closest('.bcard').addEventListener('click',()=>{if(play.free)switchFree()});
 /* Play-Seite je nach Art: Programm (Abbrechen, Überspringen, Fortschritt) oder freie Fahrt (Aufhören-Flagge, Wattbuttons) */
 function applyPlayMode(){
   const f=!!play.free,ex=$('#btn-exit');
   ex.innerHTML=I(f?'flag':'x',26);ex.classList.toggle('danger',!f);ex.setAttribute('aria-label',f?'Aufhören':'Abbrechen');
   $('#btn-skip').style.display=f?'none':'';
   $('#pl-free').classList.toggle('show',play.free==='manual');
+  $('#pl-spd').classList.toggle('show',f);
+  $('#pl-gear').classList.toggle('show',play.free==='gear');
+  if(play.free==='gear'&&!play.gear)gearInit();if(play.free!=='gear')play.gear=null;if(play.free==='gear')gearUI();
+  const dm=(play.free==='rpm'||play.free==='gear')&&devMode();$('#pl-model').style.display=dm?'':'none';if(dm){play.mv=null;modelPanelBuild()}
   ['.tprog','.prog','#pl-rem','#pl-tr'].forEach(s=>{$(s).style.display=f?'none':''});
   $('#pl-chart').classList.toggle('free',f);
   if(!f){const hc=$('#pl-chart');hc._fs=null}
   if(f)freeUI();
 }
 const freeUI=()=>{$('#pl-fw').textContent=play.freeW>0?play.freeW:'–'};
+/* ───────── Virtuelles Rad: Geschwindigkeit, Strecke, Höhenmeter ─────────
+   Energiebilanz: E = ½·m·v², dE/dt = P − F·v, F = m·g·sin θ + Crr·m·g·cos θ + ½·ρ·CdA·v².
+   Die Hangabtriebskraft steckt in F, Bergauf kostet also Energie (Höhenarbeit), Bergab gibt sie zurück. */
+const BIKE_DEF={crr:.004,cda:.32,rho:1.2,bikeKg:8};
+const bikeP=()=>Object.assign({},BIKE_DEF,S.settings.bike||{});
+function bikeStep(b,P,grade,dt){
+  const p=bikeP(),m=(S.settings.kg||70)+p.bikeKg,th=Math.atan(grade/100),sn=Math.sin(th),cs=Math.cos(th),n=Math.max(1,Math.round(dt/.1)),h=dt/n;
+  let E=.5*m*b.v*b.v;
+  for(let i=0;i<n;i++){
+    const v=Math.sqrt(2*E/m),ve=Math.max(v,.3);   // ab Stillstand muss das Gefälle anschieben können
+    const F=m*9.81*sn+p.crr*m*9.81*cs+.5*p.rho*p.cda*ve*ve;
+    E=Math.max(0,E+h*(P-F*ve));
+    const v2=Math.sqrt(2*E/m),vm=(v+v2)/2;
+    b.dist+=vm*cs*h;const dz=vm*sn*h;if(dz>0)b.gain+=dz;
+  }
+  b.v=Math.sqrt(2*E/m);
+}
+/* Steigung: von MyWhoosh (wenn verbunden), sonst 0 % */
+const bikeGrade=()=>{const m=Device.mw;return Device.mode==='ble'&&m&&m.s===2?m.g:0};
+function bikeTick(now){
+  const dt=clamp((now-(play.bikeAt||now))/1000,0,2);play.bikeAt=now;
+  if(play.paused){play.bike.v=0;return}
+  const g=bikeGrade();if(g!==0)play.slope=true;
+  bikeStep(play.bike,Device.state==='on'&&Device.power>0?Device.power:0,g,dt);
+}
+function bikeResist(v,grade){const p=bikeP(),m=(S.settings.kg||70)+p.bikeKg,th=Math.atan(grade/100);return m*9.81*Math.sin(th)+p.crr*m*9.81*Math.cos(th)+.5*p.rho*p.cda*v*v}
+const fmtKm=m=>(m/1000).toFixed(2).replace('.',',');
+function spdUI(){
+  const b=play.bike;
+  $('#pl-v').textContent=(b.v*3.6).toFixed(1).replace('.',',');$('#pl-d').textContent=fmtKm(b.dist);
+  $('#pl-ac').style.display=play.slope||b.gain>=1?'':'none';$('#pl-a').textContent=Math.round(b.gain);
+}
 /* Wattbutton: Basis ist der zuletzt gesetzte Wert, sonst der aktuelle Sollwert am Daum; schnelle Tipps summieren sich */
 async function freeAdj(d){
   if(!play.running||play.free!=='manual'||play.paused)return;
@@ -2491,6 +2920,9 @@ async function freeAdj(d){
 $$('#pl-free [data-d]').forEach(b=>b.addEventListener('click',()=>freeAdj(+b.dataset.d)));
 /* alle 4 s den Sollwert vom Daum lesen (Verstellen am Trainer selbst oder per MyWhoosh bleibt sichtbar) */
 function freeTick(now){
+  spdUI();
+  if(play.free==='rpm'){rpmTick();return}
+  if(play.free==='gear'){gearTick(now);modelPanelUpd();return}
   if(play.paused||play.freeBusy||Device.state!=='on'||now-play.freeSpAt<4000||now-play.freeAt<4000)return;
   play.freeSpAt=now;play.freeBusy=true;
   Device.getSetpoint().then(sp=>{play.freeBusy=false;if(sp>0&&play.free&&performance.now()-play.freeAt>=4000){play.freeW=sp;freeUI()}});
@@ -2571,7 +3003,8 @@ function setPaused(p,auto){
   if(!play.running||play.paused===p)return;
   if(!p)play.resumeHold=false;
   play.paused=p;play.auto=!!auto&&p;play.zeroSince=0;play.last=performance.now();setPauseIcon();
-  if(p){Device.setPower(IDLE_W);hideOverride()}else{play.sentW=null;if(play.free==='manual'&&play.freeW!=null)sendW(play.freeW)}
+  if(p){if(play.free==='rpm')Model.stop();Device.setPower(IDLE_W);hideOverride()}
+  else{play.sentW=null;if(play.free==='manual'&&play.freeW!=null)sendW(play.freeW);if(play.free==='rpm')Model.start();if(play.free==='gear')gearReset()}
   if(auto){beep(p?440:880,.15);vib(p?[80,60,80]:60);toast(p?'Pausiert – weiter treten zum Fortsetzen':'Weiter geht’s')}
   tick();
 }
@@ -2792,7 +3225,7 @@ $('#btn-exit').addEventListener('click',askExit);
    kann das Training fortgesetzt oder als Einheit gespeichert werden. Gelöscht wird erst nach Speichern/Verwerfen. */
 function liveSave(){
   if(!play.running||play.i<0||!play.p)return;
-  try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,endWhy:play.endWhy||null,free:play.free||null,freeW:play.freeW,
+  try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,endWhy:play.endWhy||null,free:play.free||null,freeW:play.freeW,gi:play.gear?play.gear.idx:null,
     startedAt:play.startedAt,rec:play.rec,hrs:play.hrs,cat:play.cat,savedAt:Date.now()}))}catch(e){}
 }
 function liveClear(){try{localStorage.removeItem(LIVEK)}catch(e){}}
@@ -2801,12 +3234,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)liveSave()}
 window.addEventListener('pagehide',liveSave);
 function liveRestore(d,start){
   const lastT=d.rec.length?d.rec[d.rec.length-1][0]:-1;
-  Object.assign(play,{free:d.free||null,freeW:d.freeW??null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0});
+  { const lr=d.rec.length?d.rec[d.rec.length-1]:[];
+    Object.assign(play,{free:d.free||null,freeW:d.freeW??null,freeAt:0,freeBusy:false,freePend:0,freeSpAt:0,bike:{v:0,dist:lr[8]||0,gain:lr[9]||0},bikeAt:0,slope:(lr[9]||0)>=1,gear:null}); }
   Object.assign(play,{p:d.p,blocks:d.blocks,total:d.total,i:d.free?d.blocks.length-1:-1,elapsed:d.elapsed,paused:true,running:!!start,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
     checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:d.cat,samples:{p:[],h:[]},hrs:d.hrs||[],last:performance.now(),std:d.std,gaveUp:d.gaveUp,pauseSec:d.pauseSec,endWhy:d.endWhy,
     resumeHold:true,rec:d.rec,startedAt:d.startedAt,recOff:Math.round((Date.now()-d.startedAt)/1000)-(lastT+1)});
   if(!start)return;
   applyPlayMode();
+  if(play.gear&&d.gi!=null){play.gear.idx=clamp(d.gi,0,play.gear.list.length-1);gearUI()}
   $('#btn-skip').innerHTML=I(play.std?'flag':'skip',26);$('#btn-skip').setAttribute('aria-label',play.std?'Aufgeben':'Überspringen');$('#pl-warn').style.display='none';
   try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
   Device.active=true;acquireWake();setPauseIcon();$('#pl-ovr').classList.remove('show');
@@ -2831,13 +3266,15 @@ function liveCheck(){
       btn('','Verwerfen',async()=>{if(await confirmDialog({title:'Training verwerfen?',text:'Die aufgezeichneten Daten gehen verloren.',ok:'Verwerfen',danger:true})){closeModal(m);liveClear()}}))],()=>{});
 }
 /* Aufzeichnung: 1 Zeile pro Sekunde [Uhrzeit-s, Programm-s, Watt, rpm, HF, Soll-W, pausiert] */
-const REC_COLS=['t','e','w','c','h','g','p'];
+const REC_COLS=['t','e','w','c','h','g','p','v','d','a'];   // v Geschwindigkeit km/h, d Strecke m, a Höhenmeter (aufwärts)
 function recTick(){
   if(!play.running||play.i<0)return;
   const on=Device.state==='on',b=play.blocks[play.i];
+  bikeTick(performance.now());
+  const bk=play.bike,bikeCols=[Math.round(bk.v*36)/10,Math.round(bk.dist),Math.round(bk.gain*10)/10];
   play.rec.push([Math.round((Date.now()-play.startedAt)/1000)-(play.recOff||0),Math.round(play.elapsed),
     on&&Device.power!=null?Math.round(Device.power):null,on&&Device.rpm!=null?Math.round(Device.rpm):null,on&&Device.hr?Math.round(Device.hr):null,
-    play.paused||!b?null:play.free?(play.freeW!=null?snap5(play.freeW):null):snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0]);
+    play.paused||!b?null:play.free?(play.freeW!=null?snap5(play.freeW):null):snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0,...bikeCols]);
   if(play.rec.length%10===0)liveSave();
 }
 /* Nachgelieferter Sekundenwert vom ESP (Lücke durch Verbindungsverlust oder gedrosselten Browser): vorhandene Zeile ersetzen, sonst einfügen */
@@ -2848,7 +3285,7 @@ function recBackfill(ms,w,c,h){
   if(i<0)return;
   const v=[Math.round(w),Math.round(c),h>0?Math.round(h):null];
   if(R[i][0]===t){if(!R[i][6]){R[i][2]=v[0];R[i][3]=v[1];R[i][4]=v[2]}return}
-  const p=R[i];R.splice(i+1,0,[t,p[6]?p[1]:p[1]+(t-p[0]),v[0],v[1],v[2],p[5],p[6]]);
+  const p=R[i];R.splice(i+1,0,[t,p[6]?p[1]:p[1]+(t-p[0]),v[0],v[1],v[2],p[5],p[6],p[7],p[8],p[9]]);
 }
 Device.onBack=recBackfill;
 function buildRun(status){
@@ -2861,6 +3298,7 @@ function buildRun(status){
     avgW:avg(w),maxW:max(w),avgHr:avg(hr),maxHr:max(hr),avgRpm:avg(c)};
   { const bd=bodyNow();if(bd.kg||bd.age!=null)sm.body=bd; }
   sm.mmp=meanMax(rows);sm.mmpv=MMP_V;
+  sm.dist=Math.round(play.bike.dist);sm.gain=Math.round(play.bike.gain);   // Strecke und Höhenmeter, Anzeige folgt später
   if(play.std)sm.test={kind:play.std,pause:Math.round(play.pauseSec),end:play.endWhy||(status==='completed'?'done':'abort')};
   return sm;
 }
@@ -2900,6 +3338,7 @@ async function storeRun(sm){
 const canAsk=sm=>sm.moving>=300||Device.mode==='sim';
 function stopRun(){
   clearInterval(play.timer);clearInterval(play.recT);Music.stop();play.running=false;Device.active=false;releaseWake();hideOverride();
+  if(play.free==='rpm')Model.stop();
   Device.setPower(IDLE_W);updMini();
   if(Cloud.pending)Cloud.apply(Cloud.pending);   // während des Trainings eingetroffene Cloud-Änderungen jetzt übernehmen
 }
@@ -3312,6 +3751,16 @@ function exportFtpParams(){
   const blob=new Blob([JSON.stringify({app:'WattLink',type:'ftp_params',version:1,params},null,2)],{type:'application/json'});
   saveBlob(blob,'wattlink-ftp-params.json');toast('Parameter exportiert');
 }
+$('#mfile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(!d||d.type!=='rpm_model'||typeof d.code!=='string')throw new Error('Das ist keine WattLink-Modelldatei');
+    modelCompile(d.code);
+    S.settings.model={code:d.code===MODEL_STD?null:d.code,vals:d.vals&&typeof d.vals==='object'?d.vals:{}};save();
+    if(window.__mImport)window.__mImport();toast('Modell importiert');
+  }catch(err){toast(err.message||'Import fehlgeschlagen')}
+});
 $('#pfile').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{
@@ -4090,6 +4539,45 @@ function buildSettings(){
         h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.run('manuell')},'Jetzt neu berechnen'),h('button',{type:'button',class:'btn',onclick:()=>FtpCalc.protocol()},'Protokoll (JSON)')),
         plog]},...gs]);
     paint();if(!FtpCalc.last)kvGet('ftp_state').then(v=>{if(v&&!FtpCalc.last){FtpCalc.last=v;paint()}});
+    /* RPM-Modell: Formeltext, Prüfung, Export und Import */
+    const mMsg=h('div',{class:'hint',style:'margin-top:8px'}),ta=h('textarea',{class:'mcode',spellcheck:'false',autocapitalize:'off',autocomplete:'off'});
+    ta.value=Model.code();
+    const mCheck=()=>{
+      try{const m=modelCompile(ta.value);mMsg.style.color='';mMsg.textContent=`OK · ${m.ops.length} Befehle, ${m.params.length} Parameter, ${m.vars.length} Größen`;return true}
+      catch(e){mMsg.style.color='#e0446a';mMsg.textContent=e.message;return false}
+    };
+    ta.addEventListener('input',mCheck);
+    ta.addEventListener('change',()=>{if(mCheck()){Model.setCode(ta.value);toast('Modell übernommen')}});
+    mCheck();
+    sec('rpmmodel','RPM-Modell','sliders',[{n:[
+      h('div',{class:'hint',style:'margin-top:0'},'Eingänge: rpm, p (Watt), ftp, grade (% Steigung), sp, hr, t, dt. Ausgang: target (Watt). Funktionen: min max clamp abs pow exp sqrt ln if ema der interp, Vergleiche und and/or/not. Gilt ab dem nächsten Start.'),
+      ta,mMsg,
+      h('div',{class:'addrow'},
+        h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.model;save();ta.value=MODEL_STD;mCheck();toast('Standardmodell')}},'Standard'),
+        h('button',{type:'button',class:'btn',onclick:()=>{
+          saveBlob(new Blob([JSON.stringify({app:'WattLink',type:'rpm_model',version:1,code:Model.code(),vals:Model.vals()},null,2)],{type:'application/json'}),'wattlink-modell.json');toast('Modell exportiert')}},'Export'),
+        h('button',{type:'button',class:'btn',onclick:()=>$('#mfile').click()},'Import'))]}]);
+    window.__mImport=d=>{ta.value=Model.code();mCheck()};
+    /* Gänge: Regler, Schalten, Trägheit (wirken sofort, auch während der Fahrt) */
+    const gf=(label,key,step,min,max,unit,dec)=>field(label,{get:()=>gearP()[key],set:v=>gearSet(key)(v),step,min,max,unit,fmt:v=>(+v).toFixed(dec).replace('.',',')});
+    sec('gearpage','Gänge','sliders',[{n:[
+      gf('Kp (Regler)','kp',.1,0,10,'W/rpm',1),
+      gf('Glättung rpm','tauR',.5,0,10,'s',1),
+      gf('Trägheit J des Daum','J',.1,.05,50,'kg·m²',2),
+      gf('Dauer Gangwechsel','tShift',.5,1,10,'s',1),
+      gf('Radumfang','wheel',.005,1.5,2.5,'m',3),
+      h('div',{class:'addrow'},
+        h('button',{type:'button',class:'btn',onclick:measureInertia},'J messen'),
+        h('button',{type:'button',class:'btn',onclick:()=>{if(S.settings.gear)delete S.settings.gear.p;save();toast('Startwerte gesetzt');render()}},'Auf Startwerte'))]}]);
+    /* Virtuelles Rad: Parameter für Geschwindigkeit und Strecke (wirken sofort, auch während der Fahrt) */
+    const bf=(label,key,step,min,max,unit,dec)=>field(label,{get:()=>bikeP()[key],set:v=>{S.settings.bike=Object.assign({},S.settings.bike,{[key]:v});save()},step,min,max,unit,
+      fmt:v=>(+v).toFixed(dec).replace('.',',')});
+    sec('bikephys','Virtuelles Rad','sliders',[{n:[
+      bf('Rollwiderstand Crr','crr',.0005,.001,.03,'',4),
+      bf('Luftwiderstand CdA','cda',.01,.1,1,'m²',2),
+      bf('Luftdichte','rho',.01,.8,1.5,'kg/m³',2),
+      bf('Radgewicht','bikeKg',.5,3,30,'kg',1),
+      h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.bike;save();toast('Startwerte gesetzt');render()}},'Auf Startwerte'))]}]);
     /* Bedeutung der Status-LEDs am ESP (Farben und Blinkmuster) */
     const led=(cls,col,txt)=>h('div',{class:'ledl'},h('i',{class:cls,style:'--c:'+col},h('b')),h('span',{},txt));
     const R='#ff3b3b',G='#22d36b',B='#3b6bff',T='#19e0c0',Y='#ffb02e',M='#ff3bf0',W='#ffffff';
@@ -4116,7 +4604,7 @@ function buildSettings(){
         led('l3',M,'3× magenta: Wattvorgabe nicht übernommen (Programm am Cockpit läuft oder Heimtrainer hat nicht quittiert)')]},
       {n:[h('div',{class:'hint',style:'margin-top:0'},'Blinkende Anzeigen kommen zusätzlich zum Grundzustand der LED. Ist die App verbunden und alles in Ordnung, leuchten die LEDs nur schwach.')]}]);
   }
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams','ledinfo']]]:[])];
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams','rpmmodel','gearpage','bikephys','ledinfo']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
