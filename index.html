@@ -243,6 +243,20 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .plmodel .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
 .plmodel .mrow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;margin:0;padding:0;min-height:0}
 .plmodel .mrow .fi{width:68px;height:32px;font-size:15px;padding:0 4px}
+.plmodel svg text{font-family:inherit}
+.ngrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin:4px 0 8px}
+.ngrid div{display:flex;flex-direction:column;font-size:11px;color:var(--ink3);line-height:1.2}
+.ngrid b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.dleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--ink2);margin:2px 0 10px}
+.dleg i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.frm{font-size:12.5px;line-height:1.55;color:var(--ink2);font-variant-numeric:tabular-nums;margin:4px 0 10px}
+.dstat{font:11.5px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--ink2);margin:0 0 8px;word-break:break-word}
+.dlog{max-height:340px;overflow:auto;font:11.5px/1.45 ui-monospace,Menlo,monospace;border-radius:12px;padding:6px 8px;background:rgba(var(--wr),.5);margin-top:8px}
+.dlog div{padding:1px 0;word-break:break-word;color:var(--ink2)}
+.dlog .dl-bad{color:#e0446a}.dlog .dl-warn{color:#d98a00}.dlog .dl-ok{color:#1fa35c}.dlog .dl-set{color:var(--ink3)}
+.cvrow{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:13px}
+.cvrow .fi{width:64px;height:34px;font-size:15px;padding:0 4px}
+.cvrow .btn{min-height:34px;padding:0 12px}
 .plspd{display:none;gap:8px;margin-top:10px}
 .plspd.show{display:flex}
 .plspd>div{flex:1;text-align:center;padding:8px 4px;border-radius:18px}
@@ -1694,12 +1708,99 @@ const soon=()=>toast('Kommt bald');
    Handy → ESP:  "SET <watt>\n"   Zielleistung setzen
                  "GET\n"          aktuelle Einstellung am Heimtrainer abfragen
    ESP → Handy:  "DATA <watt> <rpm> <hf> <Nr>\n"  (Messwerte, ~1 Hz, Nr = laufende Nummer)
-   Handy → ESP:  "BF <Nr>\n"     fehlende Werte ab Nr nachliefern (ESP-Ringpuffer 180 s) -> ESP → Handy: "B <Nr> <watt> <rpm> <hf>\n" 
+   Handy → ESP:  "BF <Nr>\n"     fehlende Werte ab Nr nachliefern (ESP-Ringpuffer 1 h) -> ESP → Handy: "B <Nr> <watt> <rpm> <hf>\n" 
                  "SP <watt>\n"               (Antwort auf GET: am Trainer eingestellte Watt)
    Handy → ESP:  "LEDHB <0|1>\n"  Gurt-LED im Takt der Herzfrequenz
    Handy → ESP:  "MWOPEN\n"  MyWhoosh-PC darf sich 1 min verbinden
-   ESP → Handy:  "WATCH <0|1>\n"  Uhr mit dem ESP verbunden (Leistung/HF abonniert)
+   ESP → Handy:  "HB <n> <Nr>\n" Herzschlag jede Sekunde (ESP antwortet "HK <n>"), "DIAG\n" (Antwort "DG ..."); ESP quittiert jedes SET mit "AK <watt> <1|0|2>"
+                 "WATCH <0|1>\n"  Uhr mit dem ESP verbunden (Leistung/HF abonniert)
                  "MW <s> <m> <watt> <steigung>\n"  MyWhoosh: s 0 nicht verbunden/1 wartet/2 verbunden, m 0 nichts/1 Workout/2 Freie Fahrt, Steigung in 0,1 % */
+/* ───────── Diagnose ESP ↔ App (Entwicklungsmodus) ─────────
+   Zählt und protokolliert: Herzschlag (HB → HK), SET-Quittungen (AK), Lücken in der Nummerierung der Messwerte, Nachlieferung (BF → B),
+   Schreibfehler, Hintergrund/Vordergrund der Seite, Timer-Drosselung und die Zähler des ESP (DIAG → DG). Das Protokoll bleibt im Speicher
+   und im localStorage, damit man es nach einer Fahrt mit Chrome im Hintergrund ansehen kann. */
+const Diag={
+  log:(()=>{try{return JSON.parse(localStorage.getItem('wattlink-diag'))||[]}catch(e){return[]}})(),
+  c:{},pend:[],gaps:[],sent:{},hbN:0,hbAt:0,hkLost:false,noData:false,tickAt:0,hidAt:null,base:null,dg:null,dgAt:0,rtt:null,ui:null,
+  on(){return devMode()&&S.settings.diag!==false},
+  reset(){this.c={setTx:0,setAck:0,setBad:0,setNo:0,hbTx:0,hbRx:0,wrErr:0,gaps:0,gapSec:0,got:0,lost:0,rttMax:0,akMax:0,lines:0};
+    this.pend=[];this.gaps=[];this.sent={};this.hbN=0;this.hbAt=performance.now();this.hkLost=false;this.noData=false;this.base=null;this.dg=null;this.rtt=null},
+  ev(k,m){if(!this.on())return;this.log.push({t:Date.now(),k,m});if(this.log.length>800)this.log.splice(0,200);if(this.ui)this.ui()},
+  persist(){try{localStorage.setItem('wattlink-diag',JSON.stringify(this.log.slice(-400)))}catch(e){}},
+  wrErr(e){this.c.wrErr++;if(this.c.wrErr<=20||this.c.wrErr%50===0)this.ev('bad','Schreibfehler zum ESP ('+this.c.wrErr+'.): '+(e&&e.message?e.message:e))},
+  set(w){
+    const c=this.c;c.setTx++;this.pend.push({w,t:performance.now(),done:false});if(this.pend.length>30)this.pend.shift();
+    if(S.settings.diagSet)this.ev('set','SET '+w+' W gesendet');
+  },
+  ak(w,r){
+    const now=performance.now(),p=this.pend.find(q=>q.w===w&&!q.ack);if(!p)return;p.ack=true;const lat=now-p.t,c=this.c;
+    if(lat>c.akMax)c.akMax=lat;
+    if(p.done){c.setNo=Math.max(0,c.setNo-1);this.ev('warn','SET '+w+' W: Quittung kam doch noch, nach '+(lat/1000).toFixed(1)+' s')}
+    p.done=true;
+    if(r===1){c.setAck++;if(S.settings.diagSet)this.ev('set','SET '+w+' W bestätigt nach '+Math.round(lat)+' ms')}
+    else if(r===0){c.setBad++;this.ev('bad','SET '+w+' W: Daum antwortet nicht')}
+    else{c.setBad++;this.ev('warn','SET '+w+' W ignoriert: am Cockpit läuft ein Programm')}
+  },
+  hk(n){
+    const now=performance.now(),t=this.sent[n],c=this.c;c.hbRx++;
+    if(t!=null){const r=now-t;this.rtt=r;if(r>c.rttMax)c.rttMax=r;if(r>1500)this.ev('warn','HB-Antwort langsam: '+Math.round(r)+' ms');delete this.sent[n]}
+    if(this.hkLost){this.hkLost=false;this.ev('ok','ESP antwortet wieder (nach '+((now-this.hbAt)/1000).toFixed(1)+' s Pause)')}
+    this.hbAt=now;
+  },
+  gap(a,b,n,ask){
+    this.c.gaps++;this.c.gapSec+=n;
+    if(ask){this.gaps.push({a,b,n,got:0,t:performance.now(),done:false});this.ev('warn','Lücke Nr '+a+(b>a?'–'+b:'')+' ('+n+' s) – fordere beim ESP nach')}
+    else{this.c.lost+=n;this.ev('bad','Lücke Nr '+a+'–'+b+' ('+n+' s) zu groß, nicht nachgefordert – VERLOREN')}
+  },
+  got(q){const g=this.gaps.find(x=>!x.done&&q>=x.a&&q<=x.b);if(g){g.got++;this.c.got++}},
+  dgLine(p){
+    const v=p.map(Number),d={setRx:v[0],setAge:v[1],hbRx:v[2],hbGap:v[3],fz:v[4],fzS:v[5],nf:v[6],ring:v[7],up:v[8]};this.dg=d;this.dgAt=Date.now();
+    if(!this.base){this.base=d;this.ev('info','ESP-Zähler: Laufzeit '+d.up+' s, Ring '+d.ring+'/3600');return}
+    const b=this.base,c=this.c;
+    this.ev('info','ESP-Sicht: SET empfangen '+(d.setRx-b.setRx)+' (App sendete '+c.setTx+'), HB '+(d.hbRx)+' (App '+c.hbTx+'), größte HB-Lücke '+d.hbGap+' s, eingefroren '+(d.fz-b.fz)+'× ('+(d.fzS-b.fzS)+' s), Notify-Fehler '+(d.nf-b.nf)+', Ring '+d.ring+'/3600');
+  },
+  askDiag(){if(Device.mode==='ble'&&Device.state==='on')Device._write('DIAG\n')},
+  tick(){
+    const now=performance.now(),D=Device,c=this.c;
+    if(this.tickAt){const d=now-this.tickAt;if(d>2500&&this.on())this.ev('warn','Timer gedrosselt: der 1-s-Takt kam erst nach '+(d/1000).toFixed(1)+' s'+(document.hidden?' (Seite im Hintergrund)':''))}
+    this.tickAt=now;
+    if(D.mode==='ble'&&D.state==='on'){
+      const n=++this.hbN;this.sent[n]=now;c.hbTx++;D._write('HB '+n+' '+(D._seq!=null?D._seq+1:0)+'\n');
+      Object.keys(this.sent).forEach(k=>{if(now-this.sent[k]>20000)delete this.sent[k]});
+      this.pend.forEach(p=>{if(!p.done&&now-p.t>2500){p.done=true;c.setNo++;this.ev('bad','SET '+p.w+' W: keine Quittung nach 2,5 s')}});
+      const age=now-D.rxAt;
+      if(age>3500&&!this.noData){this.noData=true;this.ev('warn','Keine Messwerte seit 3,5 s'+(document.hidden?' (Seite im Hintergrund)':''))}
+      else if(age<=3500&&this.noData){this.noData=false;this.ev('ok','Messwerte kommen wieder')}
+      if(this.hbAt&&now-this.hbAt>4000&&!this.hkLost){this.hkLost=true;this.ev('bad','Keine Antwort (HK) vom ESP seit 4 s – Verbindung tot, ESP oder Browser eingefroren')}
+      this.gaps.forEach(g=>{if(!g.done&&(g.got>=g.n||now-g.t>10000)){g.done=true;const miss=g.n-g.got;c.lost+=miss;
+        this.ev(miss?'bad':'ok','Lücke Nr '+g.a+(g.b>g.a?'–'+g.b:'')+': '+g.got+' von '+g.n+' s nachgeliefert'+(miss?', '+miss+' s VERLOREN':''))}});
+      if(this.gaps.length>40)this.gaps=this.gaps.filter(g=>!g.done);
+      if(this.ui)this.ui();
+    }
+  },
+  status(){
+    const D=Device,c=this.c,now=performance.now(),f=(x,d=1)=>(+x).toFixed(d).replace('.',','),L=[];
+    if(D.mode!=='ble'||D.state!=='on'){L.push(D.mode==='sim'&&D.state==='on'?'Demo-Modus: keine ESP-Diagnose':'Nicht mit dem ESP verbunden');return L}
+    L.push('ESP: '+(this.hkLost?'KEINE ANTWORT seit '+f((now-this.hbAt)/1000)+' s':'antwortet (HK vor '+f((now-this.hbAt)/1000)+' s)')+' · Antwortzeit '+(this.rtt==null?'–':Math.round(this.rtt)+' ms')+', max '+Math.round(c.rttMax)+' ms');
+    L.push('Messwerte: Nr '+(D._seq??'–')+', letzte vor '+f((now-D.rxAt)/1000)+' s · Lücken '+c.gaps+' ('+c.gapSec+' s), nachgeliefert '+c.got+', verloren '+c.lost);
+    L.push('SET: '+c.setTx+' gesendet · '+c.setAck+' bestätigt · '+c.setBad+' nicht ausgeführt · '+c.setNo+' ohne Quittung · längste Quittung '+Math.round(c.akMax)+' ms');
+    L.push('HB: '+c.hbTx+' gesendet, '+c.hbRx+' beantwortet · Schreibfehler '+c.wrErr+' · empfangene Zeilen '+c.lines);
+    L.push('Seite: '+(document.hidden?'IM HINTERGRUND':'sichtbar'));
+    const d=this.dg;
+    L.push(d?'ESP-Zähler (Stand '+new Date(this.dgAt).toLocaleTimeString('de-DE')+'): SET empfangen '+d.setRx+' (davon vor dieser Verbindung '+(this.base?this.base.setRx:0)+'), HB '+d.hbRx+', größte HB-Lücke '+d.hbGap+' s, eingefroren '+d.fz+'× ('+d.fzS+' s), Notify-Fehler '+d.nf+', Ring '+d.ring+'/3600, Laufzeit '+d.up+' s':'ESP-Zähler: noch nicht abgefragt');
+    return L;
+  },
+  text(){return this.log.map(e=>new Date(e.t).toLocaleTimeString('de-DE')+'  ['+e.k+'] '+e.m).join('\n')}
+};
+Diag.reset();
+setInterval(()=>Diag.tick(),1000);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){Diag.hidAt=Date.now();Diag.ev('info','Seite → Hintergrund');Diag.persist()}
+  else{const sec=Diag.hidAt?Math.round((Date.now()-Diag.hidAt)/1000):null;Diag.hidAt=null;Diag.ev('info','Seite wieder sichtbar'+(sec!=null?' nach '+sec+' s':''));setTimeout(()=>Diag.askDiag(),600)}
+});
+document.addEventListener('freeze',()=>Diag.ev('warn','Browser hat die Seite eingefroren (freeze)'));
+document.addEventListener('resume',()=>Diag.ev('info','Seite wieder aktiv (resume)'));
+setInterval(()=>{if(Diag.on())Diag.persist()},15000);
 const Device={
   state:'off',mode:null,power:null,rpm:null,hr:null,active:false,lastSent:null,listeners:new Set(),
   rxAt:0,strap:null,strapName:'',trainerOk:null,watch:null,   // watch: null = keine Info, 0/1 = Uhr verbunden
@@ -1739,6 +1840,7 @@ const Device={
   disconnect(){
     clearInterval(this._simT);this._sim=null;
     try{this._dev&&this._dev.gatt.connected&&this._dev.gatt.disconnect()}catch(e){}
+    if(this.mode==='ble')Diag.ev('info','Von dir getrennt');
     this.state='off';this.mode=null;this.power=this.rpm=this.hr=this.watch=this.mw=null;this.emit();
   },
   setPower(w){
@@ -1746,7 +1848,7 @@ const Device={
     this.lastSent=w;
     if(this.state!=='on')return;
     if(this.mode==='sim'&&this._sim)this._sim.setpoint=w;
-    else this._write(`SET ${Math.round(w)}\n`);
+    else{this._write(`SET ${Math.round(w)}\n`);Diag.set(Math.round(w))}
   },
   async getSetpoint(){
     if(this.state!=='on')return null;
@@ -1771,7 +1873,7 @@ const Device={
     if(!navigator.bluetooth)throw new Error('Web Bluetooth ist in diesem Browser nicht verfügbar');
     const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
     const dev=await navigator.bluetooth.requestDevice({filters:[{services:[NUS]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{this.state='off';this.mode=null;this.emit();toast('Verbindung getrennt')});
+    dev.addEventListener('gattserverdisconnected',()=>{if(this.state==='on')Diag.ev('bad','Verbindung zum ESP getrennt (GATT)');this.state='off';this.mode=null;this.emit();toast('Verbindung getrennt')});
     const srv=await dev.gatt.connect(),svc=await srv.getPrimaryService(NUS);
     this._rx=await svc.getCharacteristic(RX);
     const tx=await svc.getCharacteristic(TX);
@@ -1785,24 +1887,37 @@ const Device={
     this.strap=null;this.trainerOk=null;this.watch=null;this._msig=null;this.mv=null;
     this._write(`HRF ${this.filter()}\n`);   // gewünschten Gurt-Namen an den ESP melden
     this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`);
+    Diag.reset();Diag.ev('ok','Mit ESP verbunden');setTimeout(()=>Diag.askDiag(),1200);
   },
   _line(l){
-    const p=l.split(/\s+/);
+    const p=l.split(/\s+/);Diag.c.lines++;
     if(p[0]==='DATA'){this.power=+p[1];this.rpm=+p[2];this.hr=+p[3];this.rxAt=performance.now();
       /* laufende Nummer (neue Firmware): springt sie, fehlen Sekundenwerte -> beim ESP nachfordern (Ringpuffer 180 s) */
-      if(p.length>4){const q=+p[4];if(this._seq!=null&&q>this._seq+1&&q-this._seq<=3600)this._write(`BF ${this._seq+1}\n`);this._seq=q;this._seqAt=Date.now()}
+      if(p.length>4){const q=+p[4];
+        if(this._seq!=null){
+          if(q>this._seq+1){const n=q-this._seq-1,ok=q-this._seq<=3600;Diag.gap(this._seq+1,q-1,n,ok);if(ok)this._write(`BF ${this._seq+1}\n`)}
+          else if(q<=this._seq)Diag.ev('warn','Nummer springt zurück ('+this._seq+' → '+q+'): ESP neu gestartet?');
+        }
+        this._seq=q;this._seqAt=Date.now()}
       this.emit()}
-    else if(p[0]==='B'&&this._seq!=null){const q=+p[1];if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
-    else if(p[0]==='STAT'){this.trainerOk=p[1]==='1';this.strap=+p[2];this.strapName=p.slice(3).join(' ');this.emit()}
+    else if(p[0]==='B'&&this._seq!=null){const q=+p[1];Diag.got(q);if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
+    else if(p[0]==='HK')Diag.hk(+p[1]);
+    else if(p[0]==='AK')Diag.ak(+p[1],+p[2]);
+    else if(p[0]==='DG')Diag.dgLine(p.slice(1));
+    else if(p[0]==='STAT'){
+      const tk=p[1]==='1',sn=+p[2];
+      if(this.trainerOk!=null&&tk!==this.trainerOk)Diag.ev(tk?'ok':'bad',tk?'Daum antwortet wieder':'Daum antwortet nicht');
+      if(this.strap!=null&&sn!==this.strap)Diag.ev('info','Gurt: '+['Suche beendet','sucht','verbunden','verbunden ohne Herzfrequenz'][sn]);
+      this.trainerOk=tk;this.strap=sn;this.strapName=p.slice(3).join(' ');this.emit()}
     else if(p[0]==='SP'&&this._spWait){const r=this._spWait;this._spWait=null;r(+p[1])}
-    else if(p[0]==='MV'){this.mv=p.slice(1).map(Number)}
-    else if(p[0]==='WATCH'){this.watch=+p[1];this.emit()}
+    else if(p[0]==='MV'){this.mv=p.slice(1).map(Number);this.mvAt=performance.now()}
+    else if(p[0]==='WATCH'){if(this.watch!=null&&this.watch!==+p[1])Diag.ev('info','Uhr '+(+p[1]?'verbunden':'getrennt'));this.watch=+p[1];this.emit()}
     else if(p[0]==='MW'){this.mw={s:+p[1],m:+p[2],w:+p[3],g:(+p[4]||0)/10};this.emit();mwApply()}
   },
   /* Schreibvorgänge nacheinander, damit sich zwei Befehle direkt hintereinander nicht gegenseitig blockieren */
   _write(t){   // in 20-Byte-Stücken (passt auch bei kleiner MTU), der ESP setzt die Zeile bis zum Zeilenende wieder zusammen
     const rx=this._rx;if(!rx)return;const b=new TextEncoder().encode(t);
-    for(let i=0;i<b.length;i+=20){const c=b.slice(i,i+20);this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(c)).catch(()=>{})}
+    for(let i=0;i<b.length;i+=20){const c=b.slice(i,i+20);this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(c)).catch(e=>Diag.wrErr(e))}
   }
 };
 function updConn(){
@@ -2470,18 +2585,24 @@ V.play={
    Ausgang: die Größe „target“ (Watt). „param name = Zahl“ ist ein Wert, der im Entwicklungsmodus auch während der Fahrt änderbar ist. */
 const MODEL_STD=`# Standardmodell: Die Leistung folgt der Trittfrequenz.
 # Zu jeder Leistung gehört eine Wohlfühl-Trittfrequenz rs. Ist die geglättete rpm höher, steigt die Leistung, ist sie niedriger, sinkt sie.
-param kp = 2.5      # W je rpm Abweichung und Sekunde
+param kp = 2.5      # W je rpm Abweichung und Sekunde (bei Potenz 1)
 param kd = 1        # W je rpm/s (steigende rpm: gleich mehr Leistung)
+param nexp = 1      # Potenz der Abweichung: 1 = linear, über 1 wirken große Abweichungen überproportional, unter 1 kleine stärker
 param tau_r = 2     # s, Glättung der rpm (Messfehler des Daum)
 param tau_d = 3     # s, Glättung der Ableitung
 param kgr = 0       # rpm, um die rs je % Steigung sinkt
 rpm_s = ema(rpm, tau_r)
 drpm = der(rpm, tau_d)
 pc = p / ftp * 100
-rs = interp(pc, 20,75, 40,78, 60,83, 80,87, 100,90, 120,100, 200,106) - kgr * grade
+rs = interp(pc, %CURVE%) - kgr * grade
 e = rpm_s - rs
-target = clamp(p + kp * e + kd * drpm, 25, 800)
+pe = if(e < 0, -1, 1) * pow(abs(e), nexp)
+target = clamp(p + kp * pe + kd * drpm, 25, 800)
 `;
+/* Wohlfühl-rpm in Abhängigkeit der Leistung (% FTP, rpm); im Entwicklungsmodus änderbar */
+const CURVE_DEF=[[20,75],[40,78],[60,83],[80,87],[100,90],[120,100],[200,106]];
+const modelCurve=()=>{const c=S.settings.model&&S.settings.model.curve;return Array.isArray(c)&&c.length>=2?c:CURVE_DEF};
+const modelStd=()=>MODEL_STD.replace('%CURVE%',modelCurve().map(([a,b])=>a+','+b).join(', '));
 const M_IN=['rpm','p','ftp','grade','sp','hr','t','dt'];
 const M_EFF=[0,1,1,-1,-1,-1,-1,-1,0,-1,-1,-2,0,-1,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,0,-2,-1,-1,0];   // Änderung der Stapelhöhe je Befehl
 const M_LIM={prog:320,reg:48,st:48,tab:6,pair:12,stack:16};
@@ -2625,7 +2746,9 @@ function modelExec(m,reg,st,dt){
 }
 const Model={
   cache:null,reg:new Array(M_LIM.reg).fill(0),st:new Array(M_LIM.st).fill(0),t:0,
-  code(){const c=S.settings.model&&S.settings.model.code;return c||MODEL_STD},
+  code(){const c=S.settings.model&&S.settings.model.code;return c||modelStd()},
+  curveTab(){const c=this.compiled();return c.err||!c.m.tabs.length?null:c.m.tabs[0]},
+  curveSource(){const mm=S.settings.model||{};return mm.code?'eigener Modell-Code':mm.curve&&mm.curve.length>=2?'von dir angepasst':'Standardkurve'},
   vals(){return(S.settings.model&&S.settings.model.vals)||{}},
   compiled(){
     const c=this.code();
@@ -2633,7 +2756,7 @@ const Model={
     return this.cache;
   },
   val(p){const v=this.vals()[p.name];return v!=null?v:p.def},
-  setCode(code){const m=Object.assign({},S.settings.model,{code:code===MODEL_STD?null:code});S.settings.model=m;save()},
+  setCode(code){const m=Object.assign({},S.settings.model,{code:code===modelStd()?null:code});S.settings.model=m;save()},
   setVal(name,v){
     S.settings.model=Object.assign({},S.settings.model,{vals:Object.assign({},this.vals(),{[name]:v})});save();
     const c=this.compiled();if(c.err)return;const p=c.m.params.find(q=>q.name===name);if(!p)return;
@@ -2664,12 +2787,17 @@ function rpmTick(){
     if(Device.rxAt===play.mRx||!(Device.rpm>0))return;
     play.mRx=Device.rxAt;
     const t=Model.step(Device.rpm,Device.power||0,Device.hr||0,0);if(t==null)return;
-    const w=snap5(clamp(Math.round(t),25,800));Device.setPower(w);play.freeW=w;play.mv=Model.watch();
-  }else if(Device.mv){
+    const w=snap5(clamp(Math.round(t),25,800));Device.setPower(w);play.freeW=w;play.mv=Model.watch();histRpm();
+  }else if(Device.mv&&play.mvSeen!==Device.mvAt){
+    play.mvSeen=Device.mvAt;
     const c=Model.compiled();play.freeW=snap5(Device.mv[0]);
-    play.mv=c.err?[]:c.m.watch.names.map((n,i)=>[n,Device.mv[1+i]]);
+    play.mv=c.err?[]:c.m.watch.names.map((n,i)=>[n,Device.mv[1+i]]);histRpm();
   }
   modelPanelUpd();
+}
+function histRpm(){
+  const v={};(play.mv||[]).forEach(([n,x])=>{v[n]=+x});
+  histPush({t:Date.now(),p:Device.power||0,rpm:Device.rpm||0,tgt:play.freeW,g:bikeGrade(),v});
 }
 /* ───────── Gänge ─────────
    Das virtuelle Rad (siehe bikeStep) liefert Geschwindigkeit v. Mit der Übersetzung i = Kettenblatt / Ritzel gehört dazu die Soll-Trittfrequenz
@@ -2680,7 +2808,7 @@ function rpmTick(){
 const GEAR_RINGS={'50/34':[34,50],'52/36':[36,52],'53/39':[39,53],'1×42':[42]};
 const GEAR_CASS={'11-28':[11,12,13,14,15,17,19,21,24,28],'11-30':[11,12,13,14,16,18,20,22,25,30],'11-32':[11,12,13,14,16,18,20,22,25,28,32],
   '11-34':[11,12,13,14,15,17,19,21,24,27,30,34],'12-25':[12,13,14,15,16,17,19,21,23,25]};
-const GEAR_DEF={kp:2,tauR:2,J:2,tShift:3,wheel:2.105,cross:3};
+const GEAR_DEF={kp:2,kpN:1,tauR:2,J:2,tShift:3,wheel:2.105,cross:3};
 const gearP=()=>Object.assign({},GEAR_DEF,(S.settings.gear&&S.settings.gear.p)||{});
 const gearSel=()=>Object.assign({ring:'53/39',cass:'11-30'},S.settings.gear);
 /* alle Kombinationen nach Übersetzung sortiert; Schräglauf (kleines Blatt mit den kleinsten, großes mit den größten Ritzeln) und fast gleiche Gänge (< 3 %) entfallen */
@@ -2704,7 +2832,9 @@ function shiftGear(d){
   const g=play.gear;if(!g||!play.running||play.paused)return;
   const n=clamp(g.idx+d,0,g.list.length-1);
   if(n===g.idx){vib([8,40,8]);return}
-  g.shift={t0:performance.now(),from:g.refNow!=null?g.refNow:gearRef()};g.idx=n;vib(15);gearUI();
+  g.shift={t0:performance.now(),from:g.refNow!=null?g.refNow:gearRef()};
+  (play.marks||(play.marks=[])).push({t:Date.now(),dur:gearP().tShift,label:'→ '+g.list[n].label});
+  g.idx=n;vib(15);gearUI();
 }
 function gearUI(){
   const g=play.gear;if(!g)return;const c=g.list[g.idx];
@@ -2722,12 +2852,17 @@ function gearTick(now){
   const v=play.bike.v;let ref=gearRef();
   if(g.shift){const fr=Math.min(1,(now-g.shift.t0)/(gp.tShift*1000));ref=g.shift.from+(ref-g.shift.from)*fr;if(fr>=1)g.shift=null}
   const dref=g.refPrev==null?0:(ref-g.refPrev)*Math.PI/30/dt;g.refPrev=g.refNow=ref;
-  const F=bikeResist(v,bikeGrade()),pF=F*v,pFb=gp.kp*(g.rpmS-ref),pJ=clamp(-gp.J*(ref*Math.PI/30)*dref,-300,300);
+  const gr=bikeGrade(),F=bikeResist(v,gr),pF=F*v,e=g.rpmS-ref,pFb=gp.kp*Math.sign(e)*Math.pow(Math.abs(e),gp.kpN),pJ=clamp(-gp.J*(ref*Math.PI/30)*dref,-300,300);
   const w=rpm<5?25:snap5(clamp(Math.round(pF+pFb+pJ),25,800));
   sendW(w);play.freeW=w;
   play.mv=[['rpm_virt',ref],['rpm',g.rpmS],['F',F],['P_F',pF],['P_Kp',pFb],['P_J',pJ]];
+  /* Aufteilung der Leistung: Luft, Rollen, Steigung, Beschleunigung (Änderung der Bewegungsenergie) */
+  const bp=bikeP(),ms=(S.settings.kg||70)+bp.bikeKg,th=Math.atan(gr/100),vp=g.vPrev!=null?g.vPrev:v;g.vPrev=v;
+  const air=.5*bp.rho*bp.cda*v*v*v,roll=bp.crr*ms*9.81*Math.cos(th)*v,climb=ms*9.81*Math.sin(th)*v,acc=ms*v*(v-vp)/dt;
+  histPush({t:Date.now(),v,ref,rpm,rpmS:g.rpmS,e,F,pF,pKp:pFb,pJ,w,pAct:Device.power||0,air,roll,climb,acc,accp:Math.max(0,acc),accn:Math.min(0,acc),
+    shiftLeft:g.shift?Math.max(0,gp.tShift-(now-g.shift.t0)/1000):0,gear:g.list[g.idx].label,n:gp.kpN,kp:gp.kp});
 }
-function gearReset(){const g=play.gear;if(g){g.rpmS=null;g.refPrev=g.refNow=null;g.shift=null;g.rx=null;g.at=0}}
+function gearReset(){const g=play.gear;if(g){g.vPrev=null;g.rpmS=null;g.refPrev=g.refNow=null;g.shift=null;g.rx=null;g.at=0}}
 /* Auswahl vor dem Start: Kettenblätter und Kassette */
 function pickGears(){
   return new Promise(res=>{
@@ -2780,14 +2915,14 @@ const bikeSet=k=>v=>{S.settings.bike=Object.assign({},S.settings.bike,{[k]:v});s
 function devRows(){
   if(play.free==='rpm'){const c=Model.compiled();return c.err?null:c.m.params.map(p=>({n:p.name,get:()=>Model.val(p),set:v=>Model.setVal(p.name,v)}))}
   const gp=gearP(),bp=bikeP();
-  return[['Kp','kp'],['tau_rpm','tauR'],['J','J'],['t_Schalt','tShift'],['Umfang','wheel']].map(([n,k])=>({n,get:()=>gearP()[k],set:gearSet(k)}))
+  return[['Kp','kp'],['Potenz','kpN'],['tau_rpm','tauR'],['J','J'],['t_Schalt','tShift'],['Umfang','wheel']].map(([n,k])=>({n,get:()=>gearP()[k],set:gearSet(k)}))
     .concat([['Crr','crr'],['CdA','cda'],['ρ','rho'],['Rad kg','bikeKg']].map(([n,k])=>({n,get:()=>bikeP()[k],set:bikeSet(k)})));
 }
 function modelPanelBuild(){
   const host=$('#pl-model');host.innerHTML='';
   const rows=devRows();
   if(!rows){host.append(h('div',{class:'hint',style:'margin:0'},'Modellfehler: '+Model.compiled().err));return}
-  host.append(h('div',{class:'mw',id:'pl-mw'}),h('div',{class:'pgrid'},
+  host.append(h('div',{class:'mw',id:'pl-mw'}),h('div',{id:'pl-g1'}),h('div',{id:'pl-g2'}),h('div',{id:'pl-g3'}),h('div',{class:'pgrid'},
     ...rows.map(r=>{
       const inp=h('input',{class:'fi',type:'text',inputmode:'decimal',value:String(r.get()),'aria-label':r.n});
       inp.addEventListener('change',()=>{const v=parseFloat(inp.value.replace(',','.'));if(isNaN(v)){inp.value=String(r.get());return}r.set(v)});
@@ -2795,9 +2930,122 @@ function modelPanelBuild(){
       return h('div',{class:'mrow'},h('span',{},r.n),inp);
     })));
 }
+/* ───────── Entwicklungs-Diagramme der Play-Seite (nur Entwicklungsmodus) ───────── */
+const dfm=(v,d=1)=>(+v).toFixed(d).replace('.',','),dsg=(v,d=1)=>(v>=0?'+':'−')+Math.abs(+v).toFixed(d).replace('.',',');
+const niceStep=r=>{const k=Math.pow(10,Math.floor(Math.log10(r/3))),f=r/3/k;return(f<=1?1:f<=2?2:f<=5?5:10)*k};
+function histPush(smp){const H=play.hist||(play.hist=[]);H.push(smp);if(H.length>900)H.splice(0,100);play.hDirty=true}
+function interpTab(tb,x){const n=tb.length/2;if(x<=tb[0])return tb[1];if(x>=tb[2*n-2])return tb[2*n-1];
+  let k=1;while(k<n-1&&x>tb[2*k])k++;const dx=tb[2*k]-tb[2*k-2];return dx===0?tb[2*k+1]:tb[2*k-1]+(tb[2*k+1]-tb[2*k-1])*(x-tb[2*k-2])/dx}
+/* Zeitdiagramm: Linien (series), gestapelte Flächen (stack), senkrechte Marken, schraffierte Zeitfenster */
+function devChart(host,o){
+  const W=Math.max(240,host.clientWidth||320),H=o.H||110,pL=36,pR=6,pT=8,pB=16,pw=W-pL-pR,ph=H-pT-pB,span=o.span*1000,t1=o.t1,t0=t1-span;
+  const X=t=>pL+(t-t0)/span*pw,pts=o.hist.filter(q=>q.t>=t0);
+  let lo=Infinity,hi=-Infinity;const ex=v=>{if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}};
+  (o.series||[]).forEach(se=>pts.forEach(q=>ex(se.f(q))));
+  if(o.stack)pts.forEach(q=>{let c=0;o.stack.keys.forEach(k=>{c+=q[k]||0});ex(c);ex(q[o.stack.neg]||0)});
+  if(o.zero)ex(0);
+  if(!isFinite(lo)){host.innerHTML='';return}
+  const st=niceStep((hi-lo)||1);lo=Math.floor(lo/st+1e-9)*st;hi=Math.ceil(hi/st-1e-9)*st;if(hi<=lo)hi=lo+st;
+  const Y=v=>pT+(1-(v-lo)/(hi-lo))*ph;
+  let sv=`<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block">`;
+  for(let v=lo;v<=hi+st*.01;v+=st)sv+=`<line x1="${pL}" x2="${W-pR}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="currentColor" stroke-opacity=".14"/><text x="${pL-4}" y="${f1(Y(v)+3)}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${Math.round(v*10)/10}</text>`;
+  (o.shade||[]).forEach(([a,b,c])=>{const x1=clamp(X(a),pL,W-pR),x2=clamp(X(b),pL,W-pR);if(x2>x1)sv+=`<rect x="${f1(x1)}" y="${pT}" width="${f1(x2-x1)}" height="${ph}" fill="${c}"/>`});
+  if(o.stack){
+    const ks=o.stack.keys,cols=o.stack.colors;
+    ks.forEach((k,i)=>{let top='',bot='';
+      pts.forEach(q=>{let a=0;for(let j=0;j<i;j++)a+=q[ks[j]]||0;const b=a+(q[k]||0),x=f1(X(q.t));top+=`${x},${f1(Y(b))} `;bot=`${x},${f1(Y(a))} `+bot});
+      sv+=`<polygon points="${top}${bot}" fill="${cols[i]}" fill-opacity=".75"/>`});
+    if(o.stack.neg){let top='',bot='';pts.forEach(q=>{const x=f1(X(q.t));top+=`${x},${f1(Y(0))} `;bot=`${x},${f1(Y(q[o.stack.neg]||0))} `+bot});sv+=`<polygon points="${top}${bot}" fill="${o.stack.negColor}" fill-opacity=".5"/>`}
+  }
+  (o.marks||[]).forEach(m=>{if(m.t>=t0){const x=f1(X(m.t));sv+=`<line x1="${x}" x2="${x}" y1="${pT}" y2="${pT+ph}" stroke="#ffb02e" stroke-dasharray="3 3"/><text x="${+x+3}" y="${pT+9}" font-size="9.5" fill="#ffb02e">${m.label}</text>`}});
+  (o.series||[]).forEach(se=>{let d='',pen=false,last=null;
+    pts.forEach(q=>{const v=se.f(q);if(v==null||!isFinite(v)){pen=false;return}
+      const x=f1(X(q.t)),y=f1(Y(v));if(!pen||(last!=null&&q.t-last>3500)){d+=`M${x} ${y}`;pen=true}else d+=`L${x} ${y}`;last=q.t});
+    if(d)sv+=`<path d="${d}" fill="none" stroke="${se.c}" stroke-width="${se.w||1.6}" stroke-opacity="${se.op||1}" ${se.dash?`stroke-dasharray="${se.dash}"`:''} stroke-linejoin="round"/>`});
+  sv+=`<text x="${pL}" y="${H-3}" font-size="10" fill="currentColor" opacity=".7">−${Math.round(o.span/60*10)/10} min</text><text x="${W-pR}" y="${H-3}" font-size="10" fill="currentColor" opacity=".7" text-anchor="end">jetzt</text></svg>`;
+  host.innerHTML=(o.title?`<div class="hint" style="margin:6px 0 2px">${o.title}</div>`:'')+sv+`<div class="dleg">${o.legend.map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
+}
+const DC={ist:'#3b9cff',soll:'#ff3bf0',p:'#22d36b',d:'#ffb02e',gr:'#9aa6b5'};
+function rpmPanel(){
+  const Hh=play.hist,L=Hh[Hh.length-1],c=Model.compiled();if(c.err)return;
+  const pv=n=>{const q=c.m.params.find(x=>x.name===n);return q?Model.val(q):null},V=L.v;
+  const kp=pv('kp'),kd=pv('kd'),nx=pv('nexp'),kgr=pv('kgr')||0;
+  const rS=V.rpm_s!=null?V.rpm_s:L.rpm,rs=V.rs,e=V.e,dr=V.drpm,pe=V.pe!=null?V.pe:e;
+  const Pp=kp!=null&&pe!=null?kp*pe:null,Pd=kd!=null&&dr!=null?kd*dr:null,tg=V.target!=null?V.target:L.tgt;
+  const mw=$('#pl-mw');
+  if(rs==null||e==null){mw.textContent=`Ziel ${play.freeW??'–'} W · `+(play.mv||[]).map(([n,x])=>`${n} ${(+x).toFixed(1)}`).join(' · ')}
+  else{
+    const cell=(l,v)=>`<div><span>${l}</span><b>${v}</b></div>`;
+    mw.innerHTML=`<div class="ngrid">${cell('Leistung p',dfm(L.p,0)+' W')}${cell('rpm roh',dfm(L.rpm,0))}${cell('rpm_s (geglättet)',dfm(rS))}
+      ${cell('Wohlfühl-rpm rs',dfm(rs))}${cell('Abweichung e',dsg(e)+' rpm')}${cell('Ziel',dfm(tg,0)+' W')}</div>
+      <div class="frm">e = rpm_s − rs = ${dfm(rS)} − ${dfm(rs)} = ${dsg(e)} rpm<br>
+      ${Pp!=null?`P-Anteil = kp · ${nx!=null&&nx!==1?'e<sup>'+dfm(nx)+'</sup>':'e'} = ${dfm(kp)} · ${dsg(pe)} = <b style="color:${DC.p}">${dsg(Pp)} W</b><br>`:''}
+      ${Pd!=null?`D-Anteil = kd · drpm = ${dfm(kd)} · ${dsg(dr)} = <b style="color:${DC.d}">${dsg(Pd)} W</b><br>`:''}
+      Ziel = p + P + D = ${dfm(L.p,0)} ${Pp!=null?dsg(Pp).replace(/^(.)/,'$1 '):''} ${Pd!=null?dsg(Pd).replace(/^(.)/,'$1 '):''} = <b>${dfm(tg,0)} W</b> (Daum: ${play.freeW??'–'} W)</div>`;
+    rpmMain($('#pl-g1'),L,rS,rs,Pp,Pd,kgr,tg);
+  }
+  const t1=L.t;
+  devChart($('#pl-g2'),{hist:Hh,t1,span:180,H:120,title:'Trittfrequenz',
+    series:[{c:DC.ist,f:q=>q.rpm,op:.35,w:1.2},{c:DC.ist,f:q=>q.v.rpm_s,w:2},{c:DC.soll,f:q=>q.v.rs,w:1.8,dash:'5 3'}],
+    legend:[[DC.ist,'rpm (blass roh, kräftig geglättet)'],[DC.soll,'Wohlfühl-rpm rs']]});
+  devChart($('#pl-g3'),{hist:Hh,t1,span:180,H:120,title:'Leistung',
+    series:[{c:DC.p,f:q=>q.p,w:2},{c:DC.soll,f:q=>q.tgt,w:1.8,dash:'5 3'}],
+    legend:[[DC.p,'Leistung p'],[DC.soll,'Ziel (an den Daum)']]});
+}
+/* Hauptdiagramm: x = Leistung, y = rpm. Linie = Wohlfühl-rpm rs(P); Punkt = du; Pfeile = was P- und D-Anteil an der Leistung ändern */
+function rpmMain(host,L,rS,rs,Pp,Pd,kgr,tg){
+  const W=Math.max(240,host.clientWidth||320),Ht=210,pL=36,pR=8,pT=12,pB=24,pw=W-pL-pR,ph=Ht-pT-pB,ftp=S.settings.ftp,tb=Model.curveTab(),gr=L.g||0;
+  const crv=x=>tb?interpTab(tb,x/ftp*100)-kgr*gr:null;
+  const xmax=Math.max(1.3*ftp,L.p*1.2,(tg||0)*1.15,100),X=w=>pL+clamp(w,0,xmax)/xmax*pw;
+  const trail=play.hist.slice(-60).filter(q=>q.v.rpm_s!=null);
+  const ys=[rS,L.rpm,rs];if(tb)for(let i=0;i<=40;i++)ys.push(crv(xmax*i/40));trail.forEach(q=>ys.push(q.v.rpm_s));
+  const fy=ys.filter(v=>v!=null&&isFinite(v));let lo=Math.floor((Math.min(...fy)-4)/5)*5,hi=Math.ceil((Math.max(...fy)+4)/5)*5;if(hi<=lo)hi=lo+5;
+  const Y=r=>pT+(1-(r-lo)/(hi-lo))*ph;
+  let sv=`<svg viewBox="0 0 ${W} ${Ht}" width="100%" height="${Ht}" style="display:block">`;
+  const ys5=niceStep(hi-lo);for(let v=Math.ceil(lo/ys5)*ys5;v<=hi;v+=ys5)sv+=`<line x1="${pL}" x2="${W-pR}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="currentColor" stroke-opacity=".14"/><text x="${pL-4}" y="${f1(Y(v)+3)}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${v}</text>`;
+  [0,.5,1,1.5].forEach(k=>{const w=k*ftp;if(w<=xmax)sv+=`<text x="${f1(X(w))}" y="${Ht-8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">${Math.round(w)} W</text>`});
+  if(tb){let d='';for(let i=0;i<=60;i++){const w=xmax*i/60;d+=(i?'L':'M')+f1(X(w))+' '+f1(Y(crv(w)))}
+    sv+=`<path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity=".75"/>`;
+    for(let i=0;i<tb.length;i+=2){const w=tb[i]*ftp/100;if(w<=xmax)sv+=`<circle cx="${f1(X(w))}" cy="${f1(Y(tb[i+1]-kgr*gr))}" r="2.6" fill="currentColor" fill-opacity=".55"/>`}}
+  if(trail.length>1)sv+=`<polyline points="${trail.map(q=>f1(X(q.p))+','+f1(Y(q.v.rpm_s))).join(' ')}" fill="none" stroke="${DC.ist}" stroke-opacity=".4" stroke-width="1.2"/>`;
+  const x0=X(L.p),yS=Y(rS),yR=Y(rs);
+  sv+=`<line x1="${f1(x0)}" x2="${f1(x0)}" y1="${f1(yR)}" y2="${f1(yS)}" stroke="${DC.soll}" stroke-width="2" stroke-dasharray="3 2"/>`;
+  sv+=`<circle cx="${f1(x0)}" cy="${f1(Y(L.rpm))}" r="3.5" fill="none" stroke="${DC.ist}" stroke-width="1.4"/><circle cx="${f1(x0)}" cy="${f1(yS)}" r="5" fill="${DC.ist}"/><circle cx="${f1(x0)}" cy="${f1(yR)}" r="3.5" fill="${DC.soll}"/>`;
+  const arrow=(xa,xb,y,c)=>{if(Math.abs(xb-xa)<1)return'';const dr=xb>xa?1:-1;return`<line x1="${f1(xa)}" x2="${f1(xb)}" y1="${f1(y)}" y2="${f1(y)}" stroke="${c}" stroke-width="3"/><polygon points="${f1(xb)},${f1(y)} ${f1(xb-dr*7)},${f1(y-4)} ${f1(xb-dr*7)},${f1(y+4)}" fill="${c}"/>`};
+  if(Pp!=null){const xP=X(L.p+Pp);sv+=arrow(x0,xP,yS-9,DC.p);
+    if(Pd!=null)sv+=arrow(xP,X(L.p+Pp+Pd),yS+9,DC.d)}
+  else if(Pd!=null)sv+=arrow(x0,X(L.p+Pd),yS+9,DC.d);
+  if(tg!=null)sv+=`<polygon points="${f1(X(tg))},${f1(yS-6)} ${f1(X(tg)+5)},${f1(yS)} ${f1(X(tg))},${f1(yS+6)} ${f1(X(tg)-5)},${f1(yS)}" fill="${DC.soll}" fill-opacity=".9"/>`;
+  sv+='</svg>';
+  host.innerHTML=`<div class="hint" style="margin:6px 0 2px">Wohlfühl-rpm über der Leistung (${Model.curveSource()})</div>`+sv+
+    `<div class="dleg"><span><i style="background:currentColor"></i>Wohlfühl-rpm rs(P)</span><span><i style="background:${DC.ist}"></i>du (Punkt: geglättet, Ring: roh)</span><span><i style="background:${DC.soll}"></i>rs bei deiner Leistung</span><span><i style="background:${DC.p}"></i>P-Anteil</span><span><i style="background:${DC.d}"></i>D-Anteil</span><span><i style="background:${DC.soll}"></i>◆ Ziel</span></div>`;
+}
+function gearPanel(){
+  const Hh=play.hist,L=Hh[Hh.length-1],g=play.gear,gp=gearP();if(!g)return;
+  const cell=(l,v,c)=>`<div><span>${l}</span><b${c?` style="color:${c}"`:''}>${v}</b></div>`;
+  const rem=g.shift?Math.max(0,gp.tShift-(performance.now()-g.shift.t0)/1000):0;
+  const sum=L.air+L.roll+L.climb+L.acc;
+  $('#pl-mw').innerHTML=`<div class="ngrid">${cell('Gang',L.gear)}${cell('Tempo',dfm(L.v*3.6)+' km/h')}${cell('Fahrwiderstand F',dfm(L.F)+' N')}
+    ${cell('Soll-rpm (rpm_virt)',dfm(L.ref),DC.soll)}${cell('deine rpm (geglättet)',dfm(L.rpmS),DC.ist)}${cell('Abweichung',dsg(L.e)+' rpm')}
+    ${cell('P_F (ohne rpm-Regler)',dfm(L.pF,0)+' W')}${cell('P_Kp (Regler)',dsg(L.pKp,0)+' W',DC.p)}${cell('P_J (Gangwechsel)',dsg(L.pJ,0)+' W',DC.d)}</div>
+    <div class="frm">${g.shift?`<b>Gangwechsel läuft:</b> die Soll-rpm läuft in ${dfm(gp.tShift)} s zum neuen Wert, noch ${dfm(rem)} s. P_J gleicht die Schwungmasse aus.<br>`:'Kein Gangwechsel: P_J ist 0, der Regler hält nur die Abweichung klein.<br>'}
+    Ziel = P_F + P_Kp + P_J = ${dfm(L.pF,0)} ${dsg(L.pKp,0).replace(/^(.)/,'$1 ')} ${dsg(L.pJ,0).replace(/^(.)/,'$1 ')} = <b>${dfm(L.w,0)} W</b> (P_Kp = Kp · Abw.<sup>${dfm(L.n)}</sup> = ${dfm(L.kp)} · ${dsg(Math.sign(L.e)*Math.pow(Math.abs(L.e),L.n))})<br>
+    Du trittst ${dfm(L.pAct,0)} W · davon Luft ${dfm(L.air,0)} + Rollen ${dfm(L.roll,0)} + Steigung ${dfm(L.climb,0)} + Beschleunigung ${dsg(L.acc,0)} = ${dfm(sum,0)} W</div>`;
+  const marks=(play.marks||[]),t1=L.t;
+  devChart($('#pl-g1'),{hist:Hh,t1,span:180,H:130,title:'Trittfrequenz: Soll und Ist',marks,shade:marks.map(m=>[m.t,m.t+m.dur*1000,'rgba(255,176,46,.16)']),
+    series:[{c:DC.ist,f:q=>q.rpm,op:.35,w:1.2},{c:DC.ist,f:q=>q.rpmS,w:2},{c:DC.soll,f:q=>q.ref,w:2,dash:'5 3'}],
+    legend:[[DC.soll,'Soll-rpm'],[DC.ist,'deine rpm (blass roh, kräftig geglättet)'],['#ffb02e','Gangwechsel (Rampe schraffiert)']]});
+  devChart($('#pl-g2'),{hist:Hh,t1,span:180,H:150,zero:true,title:'Wohin die Leistung geht',
+    stack:{keys:['air','roll','climb','accp'],colors:['#4aa3ff','#9aa6b5','#b57bff','#22d36b'],neg:'accn',negColor:'#22d36b'},
+    series:[{c:'currentColor',f:q=>q.pAct,w:2},{c:DC.d,f:q=>q.pF,w:1.5,dash:'4 3'},{c:DC.soll,f:q=>q.w,w:1.5,dash:'2 3'}],
+    legend:[['#4aa3ff','Luft'],['#9aa6b5','Rollen'],['#b57bff','Steigung'],['#22d36b','Beschleunigung (unter 0: Abbremsen)'],['currentColor','getreten'],[DC.d,'P_F ohne rpm-Regler'],[DC.soll,'Ziel']]});
+  $('#pl-g3').innerHTML='';
+}
 function modelPanelUpd(){
-  const el=$('#pl-mw');if(!el||!play.mv)return;
-  el.textContent=`Ziel ${play.freeW??'–'} W · `+play.mv.map(([n,v])=>`${n} ${(+v).toFixed(1)}`).join(' · ');
+  if(!play.hDirty||!play.hist||!play.hist.length)return;
+  const host=$('#pl-model');if(!host||host.style.display==='none'||!$('#pl-mw'))return;
+  play.hDirty=false;
+  if(play.free==='gear')gearPanel();else if(play.free==='rpm')rpmPanel();
 }
 
 /* ───────── Freie Fahrt ─────────
@@ -2866,7 +3114,7 @@ function applyPlayMode(){
   $('#pl-spd').classList.toggle('show',f);
   $('#pl-gear').classList.toggle('show',play.free==='gear');
   if(play.free==='gear'&&!play.gear)gearInit();if(play.free!=='gear')play.gear=null;if(play.free==='gear')gearUI();
-  const dm=(play.free==='rpm'||play.free==='gear')&&devMode();$('#pl-model').style.display=dm?'':'none';if(dm){play.mv=null;modelPanelBuild()}
+  const dm=(play.free==='rpm'||play.free==='gear')&&devMode();$('#pl-model').style.display=dm?'':'none';if(dm){play.mv=null;play.hist=[];play.marks=[];play.hDirty=false;modelPanelBuild()}
   ['.tprog','.prog','#pl-rem','#pl-tr'].forEach(s=>{$(s).style.display=f?'none':''});
   $('#pl-chart').classList.toggle('free',f);
   if(!f){const hc=$('#pl-chart');hc._fs=null}
@@ -2894,9 +3142,15 @@ function bikeStep(b,P,grade,dt){
 const bikeGrade=()=>{const m=Device.mw;return Device.mode==='ble'&&m&&m.s===2?m.g:0};
 function bikeTick(now){
   const dt=clamp((now-(play.bikeAt||now))/1000,0,2);play.bikeAt=now;
-  if(play.paused){play.bike.v=0;return}
+  if(play.paused)return;   // Pause: Bewegungsenergie und Tempo bleiben eingefroren
   const g=bikeGrade();if(g!==0)play.slope=true;
-  bikeStep(play.bike,Device.state==='on'&&Device.power>0?Device.power:0,g,dt);
+  const P=Device.state==='on'&&Device.power>0?Device.power:0;
+  /* nach der Pause: Tempo bleibt, bis du wieder die Leistung des Fahrwiderstands trittst (höchstens 10 s), die Strecke läuft weiter */
+  if(play.vHold){
+    if(P>=bikeResist(play.bike.v,g)*play.bike.v*.9||now-play.vHold>10000)play.vHold=0;
+    else{play.bike.dist+=play.bike.v*Math.cos(Math.atan(g/100))*dt;return}
+  }
+  bikeStep(play.bike,P,g,dt);
 }
 function bikeResist(v,grade){const p=bikeP(),m=(S.settings.kg||70)+p.bikeKg,th=Math.atan(grade/100);return m*9.81*Math.sin(th)+p.crr*m*9.81*Math.cos(th)+.5*p.rho*p.cda*v*v}
 const fmtKm=m=>(m/1000).toFixed(2).replace('.',',');
@@ -2995,14 +3249,16 @@ function autoPause(){
   const now=performance.now(),still=Device.rpm===0||Device.power===0;
   if(!play.paused){
     if(!still)play.zeroSince=0;
-    else if(!play.zeroSince)play.zeroSince=now;
+    else if(!play.zeroSince){play.zeroSince=now;play.vStill=play.bike.v}   // Tempo beim Aufhören merken
     else if(now-play.zeroSince>=3000)setPaused(true,true);
   }else if(play.auto&&Device.rpm>0&&Device.power>0)setPaused(false,true);
 }
 function setPaused(p,auto){
   if(!play.running||play.paused===p)return;
   if(!p)play.resumeHold=false;
+  if(p&&auto&&play.free&&play.vStill!=null)play.bike.v=Math.max(play.bike.v,play.vStill);   // Auto-Pause: das Ausrollen vor der Erkennung zählt nicht
   play.paused=p;play.auto=!!auto&&p;play.zeroSince=0;play.last=performance.now();setPauseIcon();
+  if(!p&&play.free)play.vHold=performance.now();
   if(p){if(play.free==='rpm')Model.stop();Device.setPower(IDLE_W);hideOverride()}
   else{play.sentW=null;if(play.free==='manual'&&play.freeW!=null)sendW(play.freeW);if(play.free==='rpm')Model.start();if(play.free==='gear')gearReset()}
   if(auto){beep(p?440:880,.15);vib(p?[80,60,80]:60);toast(p?'Pausiert – weiter treten zum Fortsetzen':'Weiter geht’s')}
@@ -3757,7 +4013,7 @@ $('#mfile').addEventListener('change',async e=>{
     const d=JSON.parse(await f.text());
     if(!d||d.type!=='rpm_model'||typeof d.code!=='string')throw new Error('Das ist keine WattLink-Modelldatei');
     modelCompile(d.code);
-    S.settings.model={code:d.code===MODEL_STD?null:d.code,vals:d.vals&&typeof d.vals==='object'?d.vals:{}};save();
+    S.settings.model={code:d.code===modelStd()?null:d.code,vals:d.vals&&typeof d.vals==='object'?d.vals:{}};save();
     if(window.__mImport)window.__mImport();toast('Modell importiert');
   }catch(err){toast(err.message||'Import fehlgeschlagen')}
 });
@@ -4549,11 +4805,37 @@ function buildSettings(){
     ta.addEventListener('input',mCheck);
     ta.addEventListener('change',()=>{if(mCheck()){Model.setCode(ta.value);toast('Modell übernommen')}});
     mCheck();
-    sec('rpmmodel','RPM-Modell','sliders',[{n:[
+    /* Wohlfühl-rpm(P): Stützpunkte (% FTP, rpm), nur mit Standard-Code; sonst steht die Kurve im Code */
+    const cvBox=h('div'),cvSrc=h('div',{class:'hint',style:'margin:6px 0 0'}),cvSvg=h('div');
+    function cvPaint(){
+      const std=!(S.settings.model&&S.settings.model.code),pts=modelCurve().map(x=>x.slice());
+      cvBox.innerHTML='';
+      cvSrc.textContent='Quelle: '+Model.curveSource()+' · aus Fahrdaten gelernt: nein, die Kurve wird bisher nicht aus Fahrdaten abgeleitet. Gilt ab dem nächsten Start.';
+      const tb=Model.curveTab();
+      if(tb){const W=300,Hh=110,xs=[],ys=[];for(let i=0;i<tb.length;i+=2){xs.push(tb[i]);ys.push(tb[i+1])}
+        const x0=Math.min(0,...xs),x1=Math.max(...xs),y0=Math.floor(Math.min(...ys)/5)*5-5,y1=Math.ceil(Math.max(...ys)/5)*5+5,X=x=>30+(x-x0)/((x1-x0)||1)*(W-38),Y=y=>8+(1-(y-y0)/(y1-y0))*(Hh-24);
+        cvSvg.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}" width="100%" style="display:block;margin-top:8px"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${xs.map((x,i)=>f1(X(x))+','+f1(Y(ys[i]))).join(' ')}"/>${xs.map((x,i)=>`<circle cx="${f1(X(x))}" cy="${f1(Y(ys[i]))}" r="3" fill="currentColor"/>`).join('')}
+          <text x="28" y="${Y(y0+5)}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${y0+5}</text><text x="28" y="${Y(y1)+8}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${y1}</text>
+          <text x="30" y="${Hh-3}" font-size="10" fill="currentColor" opacity=".7">${Math.round(x0)} %</text><text x="${W-8}" y="${Hh-3}" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">${Math.round(x1)} % FTP</text></svg>`}
+      else cvSvg.innerHTML='';
+      if(!std){cvBox.append(h('div',{class:'hint'},'Der Modell-Code ist angepasst: die Kurve steht dort in interp(…). „Standard“ stellt Code und Kurve wieder her.'));return}
+      const commit=()=>{pts.sort((a,b)=>a[0]-b[0]);S.settings.model=Object.assign({},S.settings.model,{curve:pts.map(x=>x.slice())});save();ta.value=Model.code();mCheck();cvPaint()};
+      pts.forEach((pt,i)=>{
+        const a=h('input',{class:'fi',type:'text',inputmode:'decimal',value:String(pt[0])}),b=h('input',{class:'fi',type:'text',inputmode:'decimal',value:String(pt[1])});
+        const ch=()=>{const x=parseFloat(a.value.replace(',','.')),y=parseFloat(b.value.replace(',','.'));if(isNaN(x)||isNaN(y)){cvPaint();return}pt[0]=x;pt[1]=y;commit()};
+        a.addEventListener('change',ch);b.addEventListener('change',ch);
+        const del=h('button',{type:'button',class:'btn',onclick:()=>{pts.splice(i,1);commit()}},'×');if(pts.length<=2)del.disabled=true;
+        cvBox.append(h('div',{class:'cvrow'},h('span',{},'bei'),a,h('span',{},'% FTP →'),b,h('span',{},'rpm'),del));
+      });
+      const add=h('button',{type:'button',class:'btn',onclick:()=>{const l=pts[pts.length-1];pts.push([Math.min(300,l[0]+20),l[1]]);commit()}},'Punkt hinzufügen');if(pts.length>=12)add.disabled=true;
+      cvBox.append(h('div',{class:'addrow'},add,h('button',{type:'button',class:'btn',onclick:()=>{S.settings.model=Object.assign({},S.settings.model,{curve:null});save();ta.value=Model.code();mCheck();cvPaint()}},'Standardkurve')));
+    }
+    cvPaint();
+    sec('rpmmodel','RPM-Modell','sliders',[{t:'Wohlfühl-rpm in Abhängigkeit der Leistung',n:[cvSvg,cvBox,cvSrc]},{n:[
       h('div',{class:'hint',style:'margin-top:0'},'Eingänge: rpm, p (Watt), ftp, grade (% Steigung), sp, hr, t, dt. Ausgang: target (Watt). Funktionen: min max clamp abs pow exp sqrt ln if ema der interp, Vergleiche und and/or/not. Gilt ab dem nächsten Start.'),
       ta,mMsg,
       h('div',{class:'addrow'},
-        h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.model;save();ta.value=MODEL_STD;mCheck();toast('Standardmodell')}},'Standard'),
+        h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.model;save();ta.value=Model.code();mCheck();cvPaint();toast('Standardmodell')}},'Standard'),
         h('button',{type:'button',class:'btn',onclick:()=>{
           saveBlob(new Blob([JSON.stringify({app:'WattLink',type:'rpm_model',version:1,code:Model.code(),vals:Model.vals()},null,2)],{type:'application/json'}),'wattlink-modell.json');toast('Modell exportiert')}},'Export'),
         h('button',{type:'button',class:'btn',onclick:()=>$('#mfile').click()},'Import'))]}]);
@@ -4562,6 +4844,7 @@ function buildSettings(){
     const gf=(label,key,step,min,max,unit,dec)=>field(label,{get:()=>gearP()[key],set:v=>gearSet(key)(v),step,min,max,unit,fmt:v=>(+v).toFixed(dec).replace('.',',')});
     sec('gearpage','Gänge','sliders',[{n:[
       gf('Kp (Regler)','kp',.1,0,10,'W/rpm',1),
+      gf('Potenz der Abweichung','kpN',.1,.2,4,'',1),
       gf('Glättung rpm','tauR',.5,0,10,'s',1),
       gf('Trägheit J des Daum','J',.1,.05,50,'kg·m²',2),
       gf('Dauer Gangwechsel','tShift',.5,1,10,'s',1),
@@ -4578,6 +4861,25 @@ function buildSettings(){
       bf('Luftdichte','rho',.01,.8,1.5,'kg/m³',2),
       bf('Radgewicht','bikeKg',.5,3,30,'kg',1),
       h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.bike;save();toast('Startwerte gesetzt');render()}},'Auf Startwerte'))]}]);
+    /* Verbindung ESP ↔ App: Zähler und Protokoll (Entwicklungsmodus) */
+    const dStat=h('pre',{class:'dstat'}),dLog=h('div',{class:'dlog'});
+    const dPaint=()=>{
+      dStat.textContent=Diag.status().join('\n');
+      dLog.innerHTML='';
+      Diag.log.slice(-150).reverse().forEach(e=>dLog.append(h('div',{class:'dl-'+e.k},new Date(e.t).toLocaleTimeString('de-DE')+'  '+e.m)));
+      if(!Diag.log.length)dLog.append(h('div',{},'Noch keine Ereignisse'));
+    };
+    Diag.ui=()=>{if(dStat.isConnected)dPaint()};
+    dPaint();
+    sec('diag','Verbindung ESP ↔ App','rssi',[{n:[
+      toggleRow('Diagnose aufzeichnen',()=>S.settings.diag!==false,v=>{S.settings.diag=v;save()}),
+      toggleRow('Jedes SET protokollieren',()=>!!S.settings.diagSet,v=>{S.settings.diagSet=v;save()}),
+      dStat,
+      h('div',{class:'addrow'},
+        h('button',{type:'button',class:'btn',onclick:()=>{if(Device.mode==='ble'&&Device.state==='on'){Diag.askDiag();toast('ESP-Zähler angefragt')}else toast('Nicht mit dem ESP verbunden')}},'ESP-Zähler abfragen'),
+        h('button',{type:'button',class:'btn',onclick:()=>{Diag.log.length=0;Diag.persist();dPaint()}},'Protokoll leeren'),
+        h('button',{type:'button',class:'btn',onclick:()=>{saveBlob(new Blob([Diag.status().join('\n')+'\n\n'+Diag.text()],{type:'text/plain'}),'wattlink-diagnose.txt');toast('Exportiert')}},'Export')),
+      dLog]}]);
     /* Bedeutung der Status-LEDs am ESP (Farben und Blinkmuster) */
     const led=(cls,col,txt)=>h('div',{class:'ledl'},h('i',{class:cls,style:'--c:'+col},h('b')),h('span',{},txt));
     const R='#ff3b3b',G='#22d36b',B='#3b6bff',T='#19e0c0',Y='#ffb02e',M='#ff3bf0',W='#ffffff';
@@ -4591,8 +4893,8 @@ function buildSettings(){
         led('lp',T,'türkiser Blitz alle 3 s: Uhr verbunden'),
         led('lp','#8a3bff','violetter Blitz alle 3 s: PC mit MyWhoosh verbunden'),
         h('div',{class:'hint'},'Sind mehrere Geräte verbunden, kommen die Blitze nacheinander.'),
-        led('lk',M,'magenta blinkend: App getrennt, du trittst weiter, der ESP puffert die Werte'),
-        led('lk',R,'rot blinkend: App länger als 180 s weg, die ältesten Werte gehen verloren'),
+        led('lk',M,'magenta blinkend: App getrennt oder eingefroren (z. B. Chrome im Hintergrund), du trittst weiter, der ESP puffert die Werte'),
+        led('lk',R,'rot blinkend: App länger als 1 h weg, die ältesten Werte gehen verloren'),
         led('lf',W,'weiß flackernd: fehlende Werte werden an die App nachgeliefert')]},
       {t:'LED 2 · Heimtrainer und Gurt',n:[
         led('lb',Y,'gelb atmend: Gurt wird gesucht'),
@@ -4604,7 +4906,7 @@ function buildSettings(){
         led('l3',M,'3× magenta: Wattvorgabe nicht übernommen (Programm am Cockpit läuft oder Heimtrainer hat nicht quittiert)')]},
       {n:[h('div',{class:'hint',style:'margin-top:0'},'Blinkende Anzeigen kommen zusätzlich zum Grundzustand der LED. Ist die App verbunden und alles in Ordnung, leuchten die LEDs nur schwach.')]}]);
   }
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['ftppage','ftpparams','rpmmodel','gearpage','bikephys','ledinfo']]]:[])];
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['diag','ftppage','ftpparams','rpmmodel','gearpage','bikephys','ledinfo']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
