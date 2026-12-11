@@ -339,7 +339,8 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .gl b{font-weight:400;color:var(--ink);min-width:44px}
 /* Create-Seite */
 #cr-body{padding:0 12px 150px}
-.crsticky{position:sticky;top:0;z-index:6;margin:0 -12px 8px;padding:4px 12px 6px;background:rgba(var(--wr),.3);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-bottom:1px solid rgba(var(--wr),.5)}
+.crsticky{position:sticky;top:0;z-index:6;margin:0 -12px 8px;padding:0 12px 4px;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+.crsticky .ldwg,.crsticky .glass.ldwg{bottom:auto;top:100%;margin:2px 0 0;background:rgba(var(--wr),.97)}
 .crseg{margin:4px 0 10px}
 .ivr{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0}
 .ivl{font-size:13.5px;color:var(--ink2);min-width:0;flex:1}
@@ -361,7 +362,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 #cr-body .mrow .mini-btn{width:28px;height:34px}
 #cr-body .mrow .w{grid-column:3/-1;padding-left:0;font-size:11.5px;color:var(--ink3)}
 #cr-body .munit{padding:4px 4px 0 6px;margin-bottom:6px;border-left-width:2px}
-#cr-body .muh{flex-wrap:nowrap;gap:2px;padding:0 0 4px}
+#cr-body .muh{flex-wrap:nowrap;gap:2px;padding:0 0 4px 6px}
 #cr-body .muh .rep{width:38px;height:30px}
 #cr-body .muh .mini-btn{width:30px;height:30px}
 #cr-body .muh .mini-btn.sm{width:24px}
@@ -2245,7 +2246,7 @@ function refresh(){
   const c=compile(cr.draft);
   const pc=cr.refs.prevChart;cr.last=c;
   if(cr.curT!=null)cr.curT=Math.min(cr.curT,c.total);
-  drawChart(pc,c.blocks,c.total,{h:cr.step===1?112:130,w:pc.clientWidth||undefined,cat:catColor(cr.draft),cursorT:c.total?cr.curT:null,active:cr.curT==null||!c.total?null:blockIndexAt(c.blocks,cr.curT)});
+  drawChart(pc,c.blocks,c.total,{h:cr.step===1?150:130,w:pc.clientWidth||undefined,cat:catColor(cr.draft),cursorT:c.total?cr.curT:null,active:cr.curT==null||!c.total?null:blockIndexAt(c.blocks,cr.curT)});
   const bw=cr.refs.bw,g=pc._geo;
   if(cr.curT!=null&&c.total&&g)showBw(bw,c.blocks,cr.curT,false,g.padL+cr.curT/c.total*g.pw,pc.clientWidth);else if(bw)bw.style.display='none';
   if(cr.refs.prevSum){
@@ -2254,7 +2255,7 @@ function refresh(){
   }
   cr.panelRefresh&&cr.panelRefresh();
 }
-document.addEventListener('pointerdown',e=>{if(cur()==='create'&&cr.curT!=null&&!e.target.closest('.crsticky,.prev')){cr.curT=null;refresh()}});
+document.addEventListener('pointerdown',e=>{if(cur()==='create'&&cr.curT!=null&&!e.target.closest('.crsticky,.prev')){cr.curT=null;refresh()}},true);
 function drawPanel(){
   const panel=cr.refs.panel;if(!panel)return;panel.innerHTML='';cr.panelRefresh=null;
   panel.append(cr.seg==='main'?mainPanel():phasePanel(cr.seg));
@@ -2308,7 +2309,7 @@ function phasePanel(which){
   const wrap=h('div');
   if(!textOn())cr.textMode[key]=false;
   const k0=sec.mode==='auto'?'auto':cr.textMode[key]?'text':'blocks';
-  wrap.append(segmented([['auto','Automatisch'],['blocks','Blöcke'],...(textOn()?[['text','Text']]:[])],k0,v=>{
+  wrap.append(segmented([['auto',`<span aria-label="Automatisch" style="display:flex">${I('sparkle',18)}</span>`],['blocks','Blöcke'],...(textOn()?[['text','Text']]:[])],k0,v=>{
     if(v==='auto')sec.mode='auto';
     else{
       if(sec.mode==='auto'&&(!sec.edited||!(sec.blocks&&sec.blocks.length)))sec.blocks=compileParts(d)[key].map(b=>({dur:b.dur,p0:b.p0,p1:b.p1}));
@@ -4169,6 +4170,32 @@ const FTP_INFO={
   ramp_factor:'Faktor auf die MAP im Rampentest, ergibt die FTP.',ramp_sigma_pct:'Unsicherheit der FTP aus dem Rampentest (%).',test20_factor:'Faktor auf die 20-min-Leistung, ergibt die FTP.',
   test20_sigma_left_pct:'Unsicherheit der FTP aus dem 20-min-Test nach unten (%).',test20_sigma_right_pct:'Unsicherheit der FTP aus dem 20-min-Test nach oben (%).',
   manual_anchor_default_sigma_pct:'Standardunsicherheit eines manuellen Ankers (%).',
+  hr_line_error_bpm:'Fall a: Fehler e der Geraden (bpm). Die Breite der HR-Schätzung ist σ_HR = √(σ_LTHR² + e²) / a.',
+  c_hr_start:'Startwert von c_HR. Fall b verschiebt die Verteilung um c_HR · Δ. 1 = volle Verschiebung. Wird gelernt.',c_hr_min:'Untergrenze von c_HR.',c_hr_max:'Obergrenze von c_HR.',
+  c_hr_rate:'Lernrate: c_HR_neu = c_HR + Rate · ((FTP* − eFTP_A,alt)/Δ_roh − c_HR). Nur nach einem Anker.',
+  c_hr_min_delta_pct:'c_HR wird nur gelernt, wenn der unskalierte Wert |Δ_roh| mindestens so groß ist (% von eFTP_A,alt).',
+  lthr_cal_recalc_days:'So viele Tage nach dem Anker wird LTHR_kal einmal neu berechnet, mit Daten von beiden Seiten des Ankers.',
+  bound_durations_min:'Dauern T (min), aus denen die Schranke einer Aktivität bestimmt wird: B_T = P_T / R(T), die größte zählt.',
+  bound_d_lower:'Breite d_u der unteren Schranke je Dauer (Anteil von B): B_0 = B − B·(d_u + g_u·Alter in Wochen). Zwischen den Dauern linear in ln T.',
+  bound_g_lower_per_week:'g_u: Zuwachs der Breite der unteren Schranke je Woche Alter (Anteil von B). B selbst bleibt, nur das Gewicht sinkt.',
+  bound_d_upper_extra:'Die obere Schranke (nur bei RPE 5) ist um diesen Anteil von B breiter als die untere: d_o = d_u + Wert.',
+  bound_g_upper_per_week:'g_o: Zuwachs der Breite der oberen Schranke je Woche Alter (Anteil von B).',
+  bound_max_age_weeks:'Aktivitäten, die älter sind (Wochen), liefern keine Schranke mehr.',
+  mass_min_pct:'5-%-Regel: Bleibt nach den Schranken weniger als dieser Anteil der Verteilung übrig, wird erst die Verteilung verbreitert, dann werden die Schranken verschoben.',
+  widen_sigma_steps_w:'Stufen der Verbreiterung σ_extra (W), nacheinander jeweils vom Original aus, bis mehr als mass_min_pct übrig bleiben.',
+  shift_step_w:'Reicht das Verbreitern nicht, werden die Schranken in diesen Schritten (W) verschoben, bis mehr als mass_min_pct übrig bleiben.',
+  beta_ramp_start:'Startwert von β1: FTP = 0,75 · MAP · β1 beim Rampentest. Wird gelernt.',
+  prior_guard_sigmas:'Liegt ein neuer Anker weiter als so viele √(σ_vor² + σ_Anker²) von der Vorhersage, wird die Vorhersage vorher mit σ_extra = √3 · σ_vor verbreitert.',
+  beta_rate_good:'Lernrate k für β1 und R(20), wenn die Vorhersage vor dem Anker mindestens so genau war wie der Anker (σ_vor ≤ σ_Anker).',
+  beta_rate_poor:'Lernrate k, wenn die Vorhersage ungenauer war als der Anker (σ_vor > σ_Anker).',
+  r_violation_pct:'Liegt FTP* mehr als so viel % unter dem B einer unteren Schranke, ist R(T*) zu klein und wird nach oben korrigiert.',
+  r_violation_rate:'Lernrate k_R = Wert · max(0, 1 − Alter/r_violation_max_age_weeks) der R(T)-Korrektur.',
+  r_violation_max_age_weeks:'Ab diesem Alter der Schranke (Wochen) gibt es keine R(T)-Korrektur mehr, weil die FTP seitdem gesunken sein kann.',
+  r3_over_r4:'R(3) = R(4) · Wert. Festes Verhältnis, R(3) wird nicht selbst kalibriert.',
+  r_rate_test:'Lernrate beim P(T)-Test: R(T)_neu = R(T) + Rate · (P_T/eFTP − R(T)).',
+  r_stable_sigma_pct:'R(T) wird nur direkt angepasst, wenn σ der Verteilung höchstens so viel % der eFTP beträgt. Sonst wird nur das Verhältnis R(4)/R(10) bzw. R(10)/R(20) angepasst.',
+  r_min_gap:'Die Kurve muss R(4) > R(10) > R(20) > 1 bleiben. Wird das verletzt, bekommt der Wert Nachbar ± diesen Abstand.',
+  pre_fatigue_rest10:'Faktor auf P10 und P20 im P(T)-Test bei 10 min Pause vor dem Test (Vorbelastung).',pre_fatigue_rest5:'Faktor auf P10 und P20 im P(T)-Test bei 5 min Pause vor dem Test (Vorbelastung).',
   r_start:'Startwerte der R(T)-Kurve (Verhältnis Leistung zu FTP je Testdauer).'
 };
 let infoPop=null;
