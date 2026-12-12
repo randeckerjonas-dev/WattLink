@@ -170,9 +170,9 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .fabs.abovenav{bottom:calc(var(--nav-b) + var(--nav-h) + 14px)}
 .fab.wide{width:auto;padding:0 28px;display:flex;align-items:center;gap:10px;font-size:16px;font-weight:400}
 /* Bottom-Navigation */
-.nav{position:absolute;left:16px;right:16px;bottom:var(--nav-b);height:var(--nav-h);z-index:9;display:none;grid-template-columns:repeat(4,1fr);padding:6px;border-radius:30px;--i:0}
+.nav{position:absolute;left:16px;right:16px;bottom:var(--nav-b);height:var(--nav-h);z-index:9;display:none;grid-template-columns:repeat(var(--cols,4),1fr);padding:6px;border-radius:30px;--i:0}
 .nav.show{display:grid;transform:translateZ(0);will-change:transform;touch-action:none}
-.nav .ind{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/4);border-radius:24px;background:rgba(var(--wr),.85);box-shadow:0 3px 12px rgba(var(--sh),.2);transform:translateX(calc(var(--i)*100%));transition:transform .28s cubic-bezier(.3,.8,.3,1)}
+.nav .ind{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/var(--cols,4));border-radius:24px;background:rgba(var(--wr),.85);box-shadow:0 3px 12px rgba(var(--sh),.2);transform:translateX(calc(var(--i)*100%));transition:transform .28s cubic-bezier(.3,.8,.3,1)}
 .nav button{position:relative;z-index:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--ink3);font-size:10.5px;letter-spacing:.2px;padding:0;transition:color .2s}
 .nav button span:first-child{display:flex;line-height:0}
 .nav button.on{color:var(--a2)}
@@ -546,7 +546,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .auth-err:empty{display:none}
 .auth-ok{padding:18px;font-size:15px;line-height:1.5;margin-bottom:16px}
 /* Profil */
-.page.tab>#set-body{padding-top:16px}
+.page.tab>#set-body,.page.tab>#ftp-body{padding-top:16px}
 .pcard{padding:22px 16px 18px;margin-bottom:14px;position:relative;text-align:center}
 .pcard .syncind{position:absolute;top:12px;right:12px}
 .pav{position:relative;width:96px;height:96px;margin:0 auto}
@@ -803,12 +803,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
     <div class="scroll" id="setp-body"></div>
   </section>
 
-  <section class="page" id="ftp">
-    <header class="tb">
-      <button class="iconbtn glass l" data-act="back" data-i="back" aria-label="Zurück"></button>
-      <div class="tbc"><div class="ptitle">FTP</div></div>
-      <div></div>
-    </header>
+  <section class="page tab" id="ftp">
     <div class="scroll" id="ftp-body"></div>
   </section>
 
@@ -827,6 +822,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
     <button type="button" data-tab="library"><span data-i="library" data-s="24"></span><span>Library</span></button>
     <button type="button" data-tab="stats"><span data-i="stats" data-s="24"></span><span>Statistics</span></button>
     <button type="button" data-tab="profile"><span data-i="user" data-s="24"></span><span>Profile</span></button>
+    <button type="button" data-tab="ftp" id="navftp" style="display:none"><span data-i="stats" data-s="24"></span><span>FTP</span></button>
   </nav>
 
   <div class="glass mnp" id="minip" role="button" aria-label="Zurück zum Training">
@@ -982,18 +978,24 @@ function seed(){
   ramp.std='ftp';
   const hfTest=mk('Test max. Herzfrequenz','test',{type:'manual',blocks:[{dur:180,p0:90,p1:90},...Array.from({length:10},(_,k)=>({dur:60,p0:95+5*k,p1:95+5*k}))]},600,600);
   hfTest.std='hr';
+  const t20=mk('FTP 20-min-Test','test',{type:'manual',blocks:[{dur:1200,p0:100,p1:100}]},600,300);
+  t20.warmup.mode='manual';t20.warmup.blocks=[{dur:420,p0:45,p1:70},{dur:60,p0:100,p1:100},{dur:120,p0:50,p1:50}];
+  t20.std='test20';
+  const pt=mk('P(T)-Test','test',{type:'manual',blocks:[{dur:300,p0:120,p1:120},{dur:600,p0:50,p1:50},{dur:600,p0:112,p1:112},{dur:600,p0:50,p1:50},{dur:1200,p0:105,p1:105}]},600,300);
+  pt.warmup.mode='manual';pt.warmup.blocks=[{dur:420,p0:45,p1:70},{dur:60,p0:100,p1:100},{dur:120,p0:50,p1:50}];
+  pt.std='ptest';
   return{settings:defaults(),categories:cats,programs:[
     mk("5 × 4' VO2max",'vo2',iv({reps:5,onDur:240,onPct:110,offDur:240,offPct:50}),720,480),
     mk("3 × 10' Schwelle",'thr',iv({reps:3,onDur:600,onPct:95,offDur:300,offPct:55}),900,480),
     mk('Grundlage 75 min','base',{type:'steady',steady:{dur:4500,pct:65}},600,300),
     mk('8 × 15 s Sprints','spr',iv({reps:8,onDur:15,onPct:200,offDur:165,offPct:50}),900,480),
-    ramp,hfTest
+    ramp,t20,pt,hfTest
   ]};
 }
 /* Standard-Tests (FTP-Rampentest, Maximalpuls-Test): nicht löschbar – fehlen sie, werden sie wiederhergestellt */
 function ensureStd(st){
   const sd=seed().programs;
-  [['ftp','FTP Rampentest'],['hr','Test max. Herzfrequenz']].forEach(([k,nm])=>{
+  [['ftp','FTP Rampentest'],['test20','FTP 20-min-Test'],['ptest','P(T)-Test'],['hr','Test max. Herzfrequenz']].forEach(([k,nm])=>{
     const p=st.programs.find(x=>x.std===k)||st.programs.find(x=>x.name===nm&&x.category==='test');
     if(p){p.std=k;return}
     if(!st.categories.some(c=>c.id==='test'))st.categories.push({id:'test',name:'Leistungstests',color:'#25b7a6'});
@@ -1481,7 +1483,7 @@ const W=p=>Math.round(p/100*S.settings.ftp);
 /* Herzfrequenzzonen: 5 Zonen nach Coggan, bezogen auf die Schwellen-HF (LTHR); Z5 = Leistungszonen Z5–Z7 zusammen */
 const HRZ_NAMES=['Aktive Erholung','Ausdauer','Tempo','Schwelle','VO2max und höher'];
 const HRZ_COL=['#6ec6f5','#6fd39a','#ffd23f','#ff9a3d','#ff4d5e'];
-/* HRmax: manuell eingestellt (hrMaxManual) oder berechnet nach Geschlecht und Alter (Shargal 2015, Parameter hr_max_*); LTHR: manuell oder lthr_hr_max_ratio · HRmax (0,88) */
+/* HRmax: manuell eingestellt (hrMaxManual) oder berechnet nach Geschlecht und Alter (Shargal 2015, Parameter hr_max_*); LTHR: manuell oder lthr_hr_max_ratio · HRmax (0,85, driftfrei) */
 const hrMaxCalc=()=>{const b=bodyNow();if(b.age==null||(b.sex!=='m'&&b.sex!=='f'))return null;
   const k=b.sex==='m'?'male':'female';return Math.round(ftpParam('hr_max_'+k+'_a')-ftpParam('hr_max_'+k+'_b')*b.age)};
 function refreshHrMax(){
@@ -1492,10 +1494,11 @@ function refreshHrMax(){
   s.maxHr=v;save();
 }
 const lthr=()=>S.settings.lthr||Math.round(S.settings.maxHr*ftpParam('lthr_hr_max_ratio'));
-function hrZones(L=lthr(),mh=S.settings.maxHr){
-  const r=p=>Math.round(L*p/100),lo=[0,r(69),r(84),r(95),r(106)],M=Math.max(mh,lo[4]+1);
-  lo[0]=Math.min(Math.round(M*.5),lo[1]-1);
-  return lo.map((l,i)=>({z:i+1,name:HRZ_NAMES[i],col:HRZ_COL[i],lo:l,hi:i<4?lo[i+1]-1:M,pLo:[null,69,84,95,106][i],pHi:[68,83,94,105,null][i]}));
+/* HF-Zonen in % der maximalen Herzfrequenz (wie Suunto: 50/60/70/80/90 %), unabhängig von der LTHR */
+const HRZ_PCT=[50,60,70,80,90];
+function hrZones(mh=S.settings.maxHr){
+  const lo=HRZ_PCT.map(p=>Math.round(mh*p/100));
+  return lo.map((l,i)=>({z:i+1,name:HRZ_NAMES[i],col:HRZ_COL[i],lo:l,hi:i<4?lo[i+1]-1:mh,pLo:HRZ_PCT[i],pHi:i<4?HRZ_PCT[i+1]-1:null}));
 }
 /* Leistungszonen (7, in % FTP) – gleiche Grenzen und Farben wie in den Einstellungen; Diagramm-Blöcke nehmen die Farbe ihrer Zone */
 const PWZ_UP=[55,75,90,105,120,150],PWZ_MAX=200,PWZ_COL=['#bfe3f7','#8ecbf5','#7fd7b0','#ffd36b','#ff9f43','#ff5f7e','#a24bf2'];
@@ -2025,11 +2028,12 @@ Device.listeners.add(updConn);
 const V={};
 const route=[{view:'home',params:{}}];
 const cur=()=>route[route.length-1].view;
-const TABS=['home','library','stats','profile'];
+const TABS=['home','library','stats','profile','ftp'];
 function render(){
   const r=route[route.length-1];closePop();regCheck();
   $$('.page').forEach(p=>p.classList.toggle('active',p.id===r.view));
-  const ti=TABS.indexOf(r.view),nav=$('#nav');
+  const dv=devMode(),ti=TABS.indexOf(r.view)<4||dv?TABS.indexOf(r.view):-1,nav=$('#nav');
+  nav.style.setProperty('--cols',dv?5:4);$('#navftp').style.display=dv?'':'none';
   nav.classList.toggle('show',ti>=0);
   if(ti>=0){nav.style.setProperty('--i',ti);$$('button',nav).forEach((b,j)=>b.classList.toggle('on',j===ti))}
   V[r.view].enter(r.params);updMini();
@@ -2168,7 +2172,7 @@ function renderLib(){
   const groups=[...S.categories,{id:'_none',name:'Ohne Kategorie',color:C.none}].filter(c=>!lib.cat||c.id===lib.cat);
   let any=false;
   groups.forEach(c=>{
-    const ps=S.programs.filter(p=>(c.id==='_none'?!S.categories.some(x=>x.id===p.category):p.category===c.id)&&(!q||p.name.toLowerCase().includes(q)))
+    const ps=S.programs.filter(p=>(c.id==='_none'?!S.categories.some(x=>x.id===p.category):p.category===c.id)&&(!q||p.name.toLowerCase().includes(q))&&(p.std!=='ptest'||devMode()))
       .sort((a,b)=>a.name.localeCompare(b.name,'de'));
     if(!ps.length)return;any=true;
     host.append(h('div',{class:'sec'},h('span',{class:'sdot',style:`background:${c.color}`}),c.name,h('span',{class:'cnt'},ps.length)));
@@ -2556,7 +2560,7 @@ V.program={
     const cat=catOf(p);$('#p-cat').innerHTML=cat?`<i class="cd" style="background:${cat.color}"></i>${cat.name}`:'';
     const work=c.blocks.filter(b=>b.phase==='main'&&b.kind!=='recovery').reduce((a,b)=>a+b.dur,0);
     const avg=avgPct(c.blocks,c.total);
-    $('#p-tiles').innerHTML=[[(p.std?'≥ ':'')+fmtMin(c.total),p.std?'Mindestdauer':'Gesamtdauer'],[`${Math.round(avg)} %`,`Ø ${W(avg)} W`],[fmtMin(work),'Belastung']].map(([v,l])=>`<div class="glass tile"><div class="tv">${v}</div><div class="tl">${l}</div></div>`).join('');
+    $('#p-tiles').innerHTML=[[(p.std&&p.std!=='test20'?'≥ ':'')+fmtMin(c.total),p.std&&p.std!=='test20'?'Mindestdauer':'Gesamtdauer'],[`${Math.round(avg)} %`,`Ø ${W(avg)} W`],[fmtMin(work),'Belastung']].map(([v,l])=>`<div class="glass tile"><div class="tv">${v}</div><div class="tl">${l}</div></div>`).join('');
     const zs=[...new Set(c.blocks.map(zoneOf))].sort((a,b)=>a-b);   // Legende: nur die im Programm vorkommenden Leistungszonen
     $('#p-legend').innerHTML=zs.map(z=>`<span><i style="background:${PWZ_COL[z]}"></i>Z${z+1} ${PWZ_NAMES[z]}</span>`).join('');
     drawProg();
@@ -2571,6 +2575,14 @@ const STD_INFO={
        ['ramp','Offenes Ende','Die Rampe ist nach oben offen: Sie steigt weiter, auch über die geplante Länge hinaus, bis du aufgibst. Das Diagramm wächst dabei mit.'],
        ['pause','Keine Pause','Nicht pausieren! Mehr als 20 s Pause im Test beenden ihn automatisch. Für ein gültiges Ergebnis sind mindestens 8 min Rampe nötig.'],
        ['sparkle','Tipp','Ausgeruht starten (kein hartes Training am Vortag), Ventilator an, gleiche Bedingungen wie bei früheren Tests.']],
+  test20:[['play','Ablauf','Nach dem Aufwärmen mit einem kurzen harten Block fährst du 20 min so hart, wie du es gleichmäßig durchhältst. Der Plan zeigt 100 % deines FTP als Anhaltspunkt. Stell die Leistung am Trainer selbst ein, so oft du willst. Danach folgt das Abwärmen.'],
+       ['target','Auswertung','Deine durchschnittliche Leistung in den 20 min (P20) geteilt durch R(20) ergibt deinen FTP, am Anfang etwa 95 % von P20. Der Test wird automatisch als Anker übernommen, wenn er gültig ist.'],
+       ['pause','Keine Pause','Nicht pausieren! Mehr als 20 s Pause im Test beenden ihn automatisch. Für ein gültiges Ergebnis müssen die 20 min fast vollständig gefahren sein.'],
+       ['sparkle','Tipp','Ausgeruht starten, Ventilator an, gleichmäßig fahren: nicht zu schnell beginnen, die zweite Hälfte nicht einbrechen lassen.']],
+  ptest:[['play','Ablauf','Nach dem Aufwärmen: 5 min voll, 10 min Erholung, 10 min voll, 10 min Erholung, dann optional 20 min voll. Die Leistungen im Plan sind Vorschläge aus deiner bisherigen Kurve. Stell die Leistung am Trainer selbst ein, so oft du willst.'],
+       ['target','Auswertung','Gewertet wird die tatsächlich gehaltene Durchschnittsleistung jedes Blocks. Nach der Vorbelastung korrigiert (1,04 bei 5 min Pause, 1,02 bei 10 min). Daraus wird deine Leistungskurve R(T) nachgeführt. Der Test setzt keinen FTP-Anker.'],
+       ['flag','20 min weglassen','Willst du die 20 min nicht fahren, tippst du in der zweiten Erholung auf die Flagge. Die ersten beiden Blöcke zählen trotzdem.'],
+       ['sparkle','Tipp','Ausgeruht starten und jeden Block wirklich voll fahren, aber gleichmäßig.']],
   hr:[['play','Ablauf','Nach dem Einfahren steigt die Leistung jede Minute um 5 % deines FTP, bis du nicht mehr kannst. Dann tippst du auf die Flagge. Danach folgt das Abwärmen.'],
       ['heart','Auswertung','Dein Maximalpuls ist der höchste 5-Sekunden-Mittelwert bis 1 min nach Testende. Du siehst das Ergebnis oben in der Aktivitätsanalyse und kannst es dort übernehmen.'],
       ['ramp','Offenes Ende','Die Stufen laufen weiter, bis du aufgibst. Gib wirklich alles, am Ende gern ein kurzer Schlusssprint.'],
@@ -2690,6 +2702,10 @@ V.play={
     if(free){startFree(free);return}
     const p=S.programs.find(x=>x.id===id);if(!p){resetHome();return}
     const c=compile(p);
+    if(p.std==='ptest'){   // Leistungsvorschläge aus P(T) = R(T)·eFTP (letzter Stand der Berechnung, gelernte R(T) des letzten Ankers)
+      const fl=FtpCalc.last,ds=fl&&fl.days,lst=ds&&ds.length?ds[ds.length-1].state:null,eft=lst&&lst.med||S.settings.ftp,an=fl&&fl.anchors,lr=an&&an.length?an[an.length-1].learn:null;
+      c.blocks.filter(b=>b.phase==='main').forEach((b,k)=>{const T=[5,null,10,null,20][k];if(T){const v=Math.round(withLearn(lr,()=>ftpR(T))*eft/S.settings.ftp*1000)/10;b.p0=b.p1=v}});
+    }
     play.dragT=null;$('#pl-info').style.display='none';
     Object.assign(play,{p,blocks:clone(c.blocks),total:c.total,i:-1,elapsed:0,paused:false,running:true,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,cat:catColor(p),samples:{p:[],h:[]},hrs:[],last:performance.now()});
     if(!play.total){toast('Programm ist leer');play.running=false;history.back();return}
@@ -3439,7 +3455,7 @@ function tick(){
   }
   if(play.free){freeTick(now);playUI();updMini();return}
   if(play.std&&!play.gaveUp){
-    extendOpen();
+    if(openStd())extendOpen();
     const bb=play.blocks[blockIndexAt(play.blocks,play.elapsed)];
     if(play.paused&&!play.resumeHold&&bb&&bb.phase==='main'){play.pauseSec+=dt;if(play.pauseSec>PAUSE_MAX[play.std]){giveUp('pause');toast('Pause zu lang – Test beendet');return}}
   }
@@ -3459,7 +3475,8 @@ function tick(){
   playUI();updMini();
 }
 /* Standard-Tests: offenes Ende. Im letzten Test-Block wird sofort die nächste Stufe (+5 % FTP, 1 min) angehängt, bis aufgegeben wird. */
-const PAUSE_MAX={ftp:20};   // nur der FTP-Test hat eine Pausengrenze (beim Maximalpuls-Test macht eine Pause nichts ungültig)
+const PAUSE_MAX={ftp:20,test20:20};
+const openStd=()=>play.std==='ftp'||play.std==='hr';   // offenes Ende (Rampen); der 20-min-Test hat feste Länge   // nur der FTP-Test hat eine Pausengrenze (beim Maximalpuls-Test macht eine Pause nichts ungültig)
 function reindex(){let t=0;play.blocks.forEach((b,i)=>{b.i=i;b.t0=t;t+=b.dur});play.total=t}
 function extendOpen(){
   const i=blockIndexAt(play.blocks,play.elapsed),b=play.blocks[i];
@@ -3498,7 +3515,7 @@ function playUI(){
   $('#pl-label').textContent=(play.free?`Freie Fahrt · ${FREE_NAME[play.free]}`:bname(b))+(play.paused?' · Pause':'');
   $('#pl-rem').textContent=play.free?'':fmtTime(Math.ceil(b.dur-tin));
   $('#pl-name').textContent=play.p.name;
-  const es=Math.floor(t);$('#pl-el').textContent=fmtTime(Math.max(0,es-Math.round(play.skipped||0)));$('#pl-tr').textContent=play.std&&!play.gaveUp?'offen':'-'+fmtTime(Math.max(0,Math.round(play.total)-es));
+  const es=Math.floor(t);$('#pl-el').textContent=fmtTime(Math.max(0,es-Math.round(play.skipped||0)));$('#pl-tr').textContent=openStd()&&!play.gaveUp?'offen':'-'+fmtTime(Math.max(0,Math.round(play.total)-es));
   const wn=$('#pl-warn');
   if(play.std&&PAUSE_MAX[play.std]&&!play.gaveUp&&play.paused&&b.phase==='main'){wn.style.display='flex';wn.firstChild.textContent=`Pause – Test endet in ${Math.max(0,Math.ceil(PAUSE_MAX[play.std]-play.pauseSec))} s`}else wn.style.display='none';
   updPw();
@@ -3515,7 +3532,7 @@ function drawPlayChart(){
   if(play.free){drawFreeChart();return}
   const tc=play.dragT!=null?play.dragT:play.elapsed;
   drawChart($('#pl-chart'),play.blocks,play.total,{h:190,cat:play.cat,active:blockIndexAt(play.blocks,tc),cursorT:tc,
-    prog:play.std&&!play.gaveUp?`${Math.floor(play.elapsed/60)} min`:`${Math.floor(play.elapsed/60)}/${Math.round(play.total/60)} min`,progDx:0,dimAll:play.showHr,hrs:play.showHr?play.hrs:null,hrZ:play.Z});
+    prog:openStd()&&!play.gaveUp?`${Math.floor(play.elapsed/60)} min`:`${Math.floor(play.elapsed/60)}/${Math.round(play.total/60)} min`,progDx:0,dimAll:play.showHr,hrs:play.showHr?play.hrs:null,hrZ:play.Z});
 }
 $('#pl-hr').addEventListener('click',()=>{play.showHr=!play.showHr;$('#pl-hr').classList.toggle('sel',play.showHr);$('#pl-hr').setAttribute('aria-pressed',play.showHr);drawPlayChart()});
 (()=>{
@@ -3540,7 +3557,7 @@ function updMini(){
   const b=play.blocks[play.i];if(!b)return;
   $('#mp-label').textContent=(play.free?`Freie Fahrt · ${FREE_NAME[play.free]}`:bname(b))+(play.paused?' · Pause':'');
   $('#mp-rem').textContent=fmtTime(Math.ceil(play.free?play.elapsed-b.t0:b.dur-(play.elapsed-b.t0)));
-  $('#mp-sub').textContent=`${play.p.name} · ${Math.floor(play.elapsed/60)}${play.free||play.std&&!play.gaveUp?'':'/'+Math.round(play.total/60)} min`;
+  $('#mp-sub').textContent=`${play.p.name} · ${Math.floor(play.elapsed/60)}${play.free||openStd()&&!play.gaveUp?'':'/'+Math.round(play.total/60)} min`;
 }
 /* Zonenbogen: 5 gleich lange Segmente über 280° (unten offen); Punkt = aktuelle HF innerhalb ihrer Zone */
 const ARC_A0=-140;
@@ -3732,6 +3749,28 @@ function testResult(sm,rows,blocks){
   const dur=rows.filter(r=>inMain(r)&&!r[6]).length;
   const roll=(vals,n)=>{let best=0;const ps=[0],pc=[0];vals.forEach((v,i)=>{ps.push(ps[i]+(v||0));pc.push(pc[i]+(v!=null?1:0))});
     for(let i=n;i<=vals.length;i++)if(pc[i]-pc[i-n]===n)best=Math.max(best,(ps[i]-ps[i-n])/n);return best};
+  if(t.kind==='ptest'){
+    const eff=[];
+    [[5,0],[10,2],[20,4]].forEach(([T,k],j)=>{
+      const b=ms[k];if(!b)return;
+      const rs=rows.filter(r=>r[1]>=b.t0&&r[1]<b.t0+b.dur&&!r[6]&&r[2]!=null);
+      if(rs.length<T*60*.97)return;
+      const raw=rs.reduce((a,r)=>a+r[2],0)/rs.length;let rest=null,f=1;
+      if(T>5){const pb=ms[k-2],pr=pb?rows.filter(r=>r[1]<pb.t0+pb.dur&&r[1]>=pb.t0):[],nx=rows.filter(r=>r[1]>=b.t0);
+        if(pr.length&&nx.length){rest=nx[0][0]-pr[pr.length-1][0];
+          f=rest>=600?ftpParam('pre_fatigue_rest10'):rest<=300?ftpParam('pre_fatigue_rest5'):ftpParam('pre_fatigue_rest5')+(ftpParam('pre_fatigue_rest10')-ftpParam('pre_fatigue_rest5'))*(rest-300)/300}}
+      eff.push({T,raw:Math.round(raw),p:Math.round(raw*f*10)/10,rest:rest==null?null:Math.round(rest),f:Math.round(f*1000)/1000});
+    });
+    if(!eff.some(e=>e.T===5)||!eff.some(e=>e.T===10))return{kind:'ptest',valid:false,dur,eff,why:'Für ein gültiges Ergebnis müssen die 5 min und die 10 min voll gefahren sein.'};
+    return{kind:'ptest',valid:true,dur,eff,txt:eff.map(e=>`${e.T} min ${e.raw} W`).join(' · ')};
+  }
+  if(t.kind==='test20'){
+    if(dur<1190)return{kind:'test20',valid:false,dur,why:`Test zu früh beendet: Die 20 min müssen fast vollständig gefahren sein (hier ${fmtTime(dur)}).`};
+    const ps=rows.filter(r=>inMain(r)&&!r[6]&&r[2]!=null).map(r=>r[2]);
+    if(ps.length<1100)return{kind:'test20',valid:false,dur,why:'Zu wenige Leistungswerte im Test.'};
+    const p20=ps.reduce((a,b)=>a+b,0)/ps.length;
+    return{kind:'test20',valid:true,dur,p20:Math.round(p20),val:Math.round(p20*ftpParam('test20_factor'))};
+  }
   if(t.kind==='ftp'){
     if(dur<480)return{kind:'ftp',valid:false,dur,why:`Test zu früh beendet: Für ein gültiges Ergebnis sind mindestens 8 min Rampe nötig (hier ${fmtTime(dur)}).`};
     const map=roll(rows.map(r=>inMain(r)&&!r[6]&&r[2]!=null?r[2]:null),60);
@@ -3813,7 +3852,7 @@ function finishPlay(){
     closeModal(m);resumeAsFree(mode,(performance.now()-t0)/1000)}},'Weiter fahren');
   m=openModal([h('h3',{},'Geschafft!'),h('p',{},play.p.name),
     h('div',{class:'stat'},h('span',{},'Dauer'),h('span',{},fmtTime(play.total))),
-    ...(()=>{const tr=sm.test&&testResult(sm,play.rec,play.blocks);return tr?[h('div',{class:'stat tstat '+(tr.valid?'ok':'bad')},h('span',{},tr.kind==='ftp'?'FTP-Ergebnis':'Max. Herzfrequenz'),h('span',{},tr.valid?`${tr.val} ${tr.kind==='ftp'?'W':'bpm'}`:'ungültig'))]:[]})(),
+    ...(()=>{const tr=sm.test&&testResult(sm,play.rec,play.blocks);return tr?[h('div',{class:'stat tstat '+(tr.valid?'ok':'bad')},h('span',{},tr.kind==='ptest'?'P(T)-Test':tr.kind!=='hr'?'FTP-Ergebnis':'Max. Herzfrequenz'),h('span',{},tr.valid?(tr.kind==='ptest'?tr.txt:`${tr.val} ${tr.kind!=='hr'?'W':'bpm'}`):'ungültig'))]:[]})(),
     sm.avgW!=null&&h('div',{class:'stat'},h('span',{},'Ø Leistung'),h('span',{},`${sm.avgW} W · ${Math.round(sm.avgW/S.settings.ftp*100)} % FTP`)),
     sm.avgHr!=null&&h('div',{class:'stat'},h('span',{},'Ø Herzfrequenz'),h('span',{},`${sm.avgHr} bpm`)),
     more,
@@ -3834,7 +3873,8 @@ function watchSetpoint(now,b){
     if(sp==null||!play.running||play.paused||play.i!==bi||play.sentW!==sw||(play.ovr&&play.ovr.carry))return;
     const t=performance.now();
     if(Math.abs(sp-sw)<5){if(play.devSp!=null||play.ovr)hideOverride();return}   // wieder auf dem Plan-Wert
-    if(play.std==='ftp'){sendW(sw);return}   // Standard-Tests: keine manuelle Anpassung – Plan-Wert still wiederherstellen
+    if(play.std==='ftp'){sendW(sw);return}
+    if(play.std==='test20'||play.std==='ptest')return;   // 20-min-Test: Leistung am Trainer frei einstellbar, keine Nachfrage   // Standard-Tests: keine manuelle Anpassung – Plan-Wert still wiederherstellen
     if(play.devSp!==sp){play.devSp=sp;play.devSince=t;return}                    // noch in Bewegung (z. B. mehrmals gedrückt)
     if(t-play.devSince>=2000&&(!play.ovr||play.ovr.sp!==sp))showOverride(play.blocks[bi],sp);
   });
@@ -4078,7 +4118,7 @@ const FTP_PARAMS=[];
   g='Registrierung';
   P(g,'prior_sigma_measured_w',10,'W');P(g,'prior_sigma_estimated_w',50,'W');
   P(g,'hr_max_male_a',208.609);P(g,'hr_max_male_b',0.716);P(g,'hr_max_female_a',209.273);P(g,'hr_max_female_b',0.804);
-  P(g,'lthr_hr_max_ratio',0.88);P(g,'lthr_sigma_formula_hr_max_bpm',11,'bpm');P(g,'lthr_sigma_manual_hr_max_bpm',7.5,'bpm');P(g,'lthr_sigma_manual_bpm',4,'bpm');
+  P(g,'lthr_hr_max_ratio',0.85);P(g,'lthr_sigma_formula_hr_max_bpm',11,'bpm');P(g,'lthr_sigma_manual_hr_max_bpm',7.5,'bpm');P(g,'lthr_sigma_manual_bpm',4,'bpm');
   g='HR-Methode';
   P(g,'hr_line_error_bpm',3,'bpm');P(g,'hr_shift_cap_pct',10,'% von eFTP_A');
   P(g,'c_hr_start',1,'',true);P(g,'c_hr_min',0.5);P(g,'c_hr_max',1.5);P(g,'c_hr_rate',0.3);P(g,'c_hr_min_delta_pct',4,'%');
@@ -4089,7 +4129,7 @@ const FTP_PARAMS=[];
   P(g,'block_deviation_pct',5,'%');P(g,'block_hard_cap_pct',10,'%');P(g,'gap_tolerance_s',5,'s');P(g,'rpm_stats_start_s',10,'s');P(g,'hr_per_watt',0.25,'bpm/W');P(g,'tau_up_s',30,'s');P(g,'tau_down_s',60,'s');P(g,'settle_eps_bpm',3,'bpm');P(g,'cut_min_s',10,'s');P(g,'cut_max_s',180,'s');P(g,'block_min_minutes',3,'min');P(g,'block_stats_start_s',60,'s');
   g='Masken';
   P(g,'stand_rpm_floor',65,'rpm');P(g,'stand_rpm_factor',0.8);P(g,'stand_min_s',5,'s');P(g,'stand_after_s',15,'s');
-  P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',10,'s');P(g,'drink_stand_gap_s',10,'s');
+  P(g,'drift_trend_window_s',300,'s');P(g,'drink_hr_threshold_bpm',5,'bpm');P(g,'drink_mad_factor',3);P(g,'drink_min_s',10,'s');P(g,'drink_max_s',90,'s');P(g,'drink_after_s',10,'s');P(g,'drink_stand_gap_s',10,'s');
   P(g,'mask_max_pct',30,'%');P(g,'hr_start_window_s',10,'s');P(g,'hr_start_max_gap_s',60,'s');
   g='HR-Modell';
   P(g,'tau_lag_up_grid_s',[15,20,30,45,60],'s',false,true);P(g,'tau_lag_down_grid_s',[20,30,45,60,75,90],'s',false,true);P(g,'drift_max_bpm',15,'bpm');P(g,'level_tol_pct',20,'%');P(g,'drift_long_block_min',15,'min');
@@ -4104,7 +4144,7 @@ const FTP_PARAMS=[];
   P(g,'near_bonus',0.5);P(g,'near_width_pct',15,'%');P(g,'near_max_pct',110,'%');P(g,'line_b_ref_bpm',100,'bpm');P(g,'a_min_factor',0.5);P(g,'a_max_factor',1.5);
   P(g,'recovery_window_min',10,'min');P(g,'recovery_recent_min',5,'min');P(g,'recovery_pow',4);P(g,'recovery_integral_min',8);P(g,'recovery_max_pct',75,'%');P(g,'recovery_weight',0.25);
   g='Schranken';
-  P(g,'bound_durations_min',[3,4,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.14,0.08,0.04,0.02,0,0.04]);
+  P(g,'bound_durations_min',[3,5,10,20,30,60,90],'min');P(g,'bound_d_lower',[0.16,0.125,0.08,0.04,0.02,0,0.04]);
   P(g,'bound_g_lower_per_week',0.01);P(g,'bound_d_upper_extra',0.03);P(g,'bound_g_upper_per_week',0.015);P(g,'bound_max_age_weeks',26,'Wochen');
   P(g,'mass_min_pct',5,'%');P(g,'widen_sigma_steps_w',[10,20,40],'W',false,true);P(g,'shift_step_w',1,'W');
   g='Ergebnis';
@@ -4115,8 +4155,8 @@ const FTP_PARAMS=[];
   P(g,'beta_ramp_start',1,'',true);P(g,'prior_guard_sigmas',3);P(g,'beta_rate_good',0.5);P(g,'beta_rate_poor',0.2);
   P(g,'r_violation_pct',3,'%');P(g,'r_violation_rate',0.5);P(g,'r_violation_max_age_weeks',8,'Wochen');P(g,'manual_anchor_default_sigma_pct',3,'%');
   g='R(T)';
-  P(g,'r_start',[1.31,1.24,1.12,1.053,1,0.96],'T = 3, 4, 10, 20, 60, 90 min',true);
-  P(g,'r3_over_r4',1.31/1.24);P(g,'r_rate_test',0.5);P(g,'r_stable_sigma_pct',5,'%');P(g,'r_min_gap',0.01);
+  P(g,'r_start',[1.31,1.21,1.12,1.053,1,0.96],'T = 3, 5, 10, 20, 60, 90 min',true);
+  P(g,'r3_over_r5',1.31/1.21);P(g,'r_rate_test',0.5);P(g,'r_stable_sigma_pct',5,'%');P(g,'r_min_gap',0.01);
   P(g,'pre_fatigue_rest10',1.02);P(g,'pre_fatigue_rest5',1.04);
 })();
 /* Kurzinfos zu den Parametern (nur zur Erinnerung, was der Parameter ist) */
@@ -4136,7 +4176,7 @@ const FTP_INFO={
   prior_sigma_measured_w:'Unsicherheit (σ) der Start-FTP, wenn sie gemessen wurde.',prior_sigma_estimated_w:'Unsicherheit (σ) der Start-FTP, wenn sie geschätzt wurde.',
   hr_max_male_a:'Konstante a der HRmax-Formel für Männer: HRmax = a − b · Alter.',hr_max_male_b:'Faktor b (je Lebensjahr) der HRmax-Formel für Männer.',
   hr_max_female_a:'Konstante a der HRmax-Formel für Frauen: HRmax = a − b · Alter.',hr_max_female_b:'Faktor b (je Lebensjahr) der HRmax-Formel für Frauen.',
-  lthr_hr_max_ratio:'Anteil von HRmax, der als Formel-LTHR gilt.',
+  lthr_hr_max_ratio:'Anteil von HRmax, bei dem die driftfreie HF bei FTP (HR_ss(FTP)) liegt. Etwas niedriger als die LTHR aus der Literatur, weil dort der Drift enthalten ist.',
   lthr_sigma_formula_hr_max_bpm:'Unsicherheit von HRmax, wenn sie aus der Formel kommt (bpm).',lthr_sigma_manual_hr_max_bpm:'Unsicherheit von HRmax, wenn sie selbst eingegeben wurde (bpm).',
   lthr_sigma_manual_bpm:'Unsicherheit der LTHR, wenn sie selbst eingegeben wurde (bpm).',
   hr_shift_cap_pct:'Obergrenze der Verschiebung der eFTP durch die HR-Methode, in % der eFTP vor der Verschiebung.',
@@ -4149,7 +4189,7 @@ const FTP_INFO={
   block_min_minutes:'Mindestlänge eines Blocks (min).',block_stats_start_s:'Ab dieser Sekunde im Block zählt die Herzfrequenz-Statistik (s).',
   stand_rpm_floor:'Reinstehen-Erkennung: rpm unter diesem Wert zählen als Reinstehen.',stand_rpm_factor:'Reinstehen-Erkennung: oder rpm unter diesem Anteil des rpm-Medians.',
   stand_min_s:'Reinstehen zählt erst ab dieser Dauer (s).',stand_after_s:'Nachlauf nach dem Reinstehen, der mit maskiert wird (s).',
-  drink_hr_threshold_bpm:'Mindest-Abweichung der Herzfrequenz nach oben, die als Trinken gilt (bpm).',drink_mad_factor:'Streuungsfaktor (MAD) der Trinken-Erkennung: größer = unempfindlicher.',
+  drift_trend_window_s:'Zeitfenster (s) des gleitenden Medians, der den Drift-Trend in langen Blöcken abzieht, bevor Trinken erkannt wird. Kürzere Blöcke nutzen den gewöhnlichen Median.',drink_hr_threshold_bpm:'Mindest-Abweichung der Herzfrequenz nach oben, die als Trinken gilt (bpm).',drink_mad_factor:'Streuungsfaktor (MAD) der Trinken-Erkennung: größer = unempfindlicher.',
   drink_min_s:'Kürzeste Dauer, die als Trinken gilt (s).',drink_max_s:'Längste Dauer, die als Trinken gilt (s).',drink_after_s:'Nachlauf nach dem Trinken, der mit maskiert wird (s).',
   drink_stand_gap_s:'Liegt Trinken näher als das am Reinstehen, zählt es als Reinstehen (s).',hr_start_window_s:'Zeitfenster am Blockanfang, aus dem die Start-Herzfrequenz bestimmt wird (s).',
   tau_lag_up_grid_s:'Kandidaten für die Verzögerung (τ_lag) der Herzfrequenz beim Anstieg (s).',tau_lag_down_grid_s:'Kandidaten für die Verzögerung (τ_lag) der Herzfrequenz beim Absinken (s).',
@@ -4191,10 +4231,10 @@ const FTP_INFO={
   r_violation_pct:'Liegt FTP* mehr als so viel % unter dem B einer unteren Schranke, ist R(T*) zu klein und wird nach oben korrigiert.',
   r_violation_rate:'Lernrate k_R = Wert · max(0, 1 − Alter/r_violation_max_age_weeks) der R(T)-Korrektur.',
   r_violation_max_age_weeks:'Ab diesem Alter der Schranke (Wochen) gibt es keine R(T)-Korrektur mehr, weil die FTP seitdem gesunken sein kann.',
-  r3_over_r4:'R(3) = R(4) · Wert. Festes Verhältnis, R(3) wird nicht selbst kalibriert.',
+  r3_over_r5:'R(3) = R(5) · Wert. Festes Verhältnis, R(3) wird nicht selbst kalibriert.',
   r_rate_test:'Lernrate beim P(T)-Test: R(T)_neu = R(T) + Rate · (P_T/eFTP − R(T)).',
-  r_stable_sigma_pct:'R(T) wird nur direkt angepasst, wenn σ der Verteilung höchstens so viel % der eFTP beträgt. Sonst wird nur das Verhältnis R(4)/R(10) bzw. R(10)/R(20) angepasst.',
-  r_min_gap:'Die Kurve muss R(4) > R(10) > R(20) > 1 bleiben. Wird das verletzt, bekommt der Wert Nachbar ± diesen Abstand.',
+  r_stable_sigma_pct:'R(T) wird nur direkt angepasst, wenn σ der Verteilung höchstens so viel % der eFTP beträgt. Sonst wird nur das Verhältnis R(5)/R(10) bzw. R(10)/R(20) angepasst.',
+  r_min_gap:'Die Kurve muss R(5) > R(10) > R(20) > 1 bleiben. Wird das verletzt, bekommt der Wert Nachbar ± diesen Abstand.',
   pre_fatigue_rest10:'Faktor auf P10 und P20 im P(T)-Test bei 10 min Pause vor dem Test (Vorbelastung).',pre_fatigue_rest5:'Faktor auf P10 und P20 im P(T)-Test bei 5 min Pause vor dem Test (Vorbelastung).',
   r_start:'Startwerte der R(T)-Kurve (Verhältnis Leistung zu FTP je Testdauer).'
 };
@@ -4299,7 +4339,6 @@ const kvGet=k=>new Promise(async res=>{try{const d=await idbOpen();const q=d.tra
 const FtpCalc={
   running:false,again:false,reason:'',prog:null,last:null,timer:0,onUi:null,
   /* Rechenfunktionen: kommen in Schritt 6; jetzt reichen sie den Zustand unverändert durch */
-  stages:[['diffusion','Diffusion'],['hr_method','HR-Methode'],['bounds','Schranken'],['result','Median und Status']].map(([id,title])=>({id,title,run:(st,ctx)=>({st,note:'noch nicht berechnet'})})),
   ui(){this.onUi&&this.onUi()},
   request(reason){if(!devMode())return;this.reason=reason;clearTimeout(this.timer);this.timer=setTimeout(()=>this.run(),600)},
   async run(reason){
@@ -4316,24 +4355,44 @@ const FtpCalc={
         const days=[...byDay.keys()],log=[],out=[];
         const L=(day,step,input,result)=>{if(log.length<5000)log.push({t:Date.now(),day,step,input,result})};
         L(null,'start',{reason:why,runs:runs.length,days:days.length},null);
-        const pm={};let np=0,miss=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
-        for(const r of runs){try{const rec=await runGet(r.id);if(rec&&rec.rows&&rec.rows.length)pm[r.id]=ftpPoints(r,rec.rows);else miss++}catch(e){}await new Promise(q=>setTimeout(q,0))}
+        const pm={},mm={};let np=0,miss=0;   // Block-Punkte jeder Aktivität (Schritt 3c)
+        for(const r of runs){try{const rec=await runGet(r.id);if(rec&&rec.rows&&rec.rows.length){pm[r.id]=ftpPoints(r,rec.rows);mm[r.id]=r.mmpv===MMP_V&&r.mmp?r.mmp:meanMax(rec.rows)}else miss++}catch(e){}await new Promise(q=>setTimeout(q,0))}
         const dMed=ftpDeltaMedian(pm);   // Aktivitäten ohne angepasstes δ bekommen den Median der anderen
         if(dMed!=null)for(const r of runs){const x=pm[r.id];if(x&&x.taus&&!x.taus.fitted){try{const rec=await runGet(r.id);pm[r.id]=ftpPoints(r,rec.rows,dMed)}catch(e){}}}
         Object.values(pm).forEach(x=>{np+=x.points.length});
         await kvPut('ftp_points',{built_at:Date.now(),points:pm});L(null,'points',{runs:Object.keys(pm).length,ohne_Sekundenwerte:miss,points:np},'gespeichert');
-        let st={d:null},aborted=false;   // D_A kommt in Schritt 6
+        runs.forEach(r=>{if(!mm[r.id]&&r.mmp&&r.mmpv===MMP_V)mm[r.id]=r.mmp});
+        const ri=runs.map(r=>({id:r.id,start:r.start,mmp:mm[r.id]||null,rpe:r.rpe})),tP=ftpPriorDate(runs);
+        /* Gültige FTP-Rampentests (Leistungstests) werden automatisch zu Ankern; jeder Test wird nur einmal ausgewertet, ein gelöschter Anker kommt nicht zurück */
+        {const seen=S.settings.ftpTestSeen=S.settings.ftpTestSeen||[];let ch=false;
+          for(const r of runs){
+            if(!(r.test&&(r.test.kind==='ftp'||r.test.kind==='test20'||r.test.kind==='ptest'))||seen.includes(r.id))continue;
+            let rec=null;try{rec=await runGet(r.id)}catch(e){}
+            if(!rec||!rec.rows||!rec.rows.length)continue;
+            const tr=testResult(r,rec.rows,rec.blocks);seen.push(r.id);ch=true;
+            if(tr&&tr.valid&&tr.kind==='ptest'){(S.settings.ftpAnchors=S.settings.ftpAnchors||[]).push({id:'t'+r.id,t:r.end||r.start,type:'ptest',eff:Object.fromEntries(tr.eff.map(e=>[e.T,e.p])),runId:r.id,note:'automatisch aus dem P(T)-Test'});L(null,'test_anchor',{run:r.id,gueltig:true},{eff:tr.eff});continue}
+            if(tr&&tr.valid)(S.settings.ftpAnchors=S.settings.ftpAnchors||[]).push({id:'t'+r.id,t:r.end||r.start,type:tr.kind==='test20'?'test20':'ramp',value:tr.kind==='test20'?tr.p20:tr.map,runId:r.id,note:tr.kind==='test20'?'automatisch aus dem 20-min-Test':'automatisch aus dem Rampentest'});
+            L(null,'test_anchor',{run:r.id,gueltig:!!(tr&&tr.valid)},tr&&tr.valid?{map:tr.map}:(tr&&tr.why)||'');
+          }
+          if(ch)save()}
+        let aborted=false;
+        const base={ftp:S.settings.ftp,src:S.settings.ftpSource,tPrior:tP,runs:ri,lineRuns:Object.values(pm),days:ri.map(r=>r.start),memo:{}},chain=ftpAnchorChain(base);
+        chain.forEach(c=>L(null,'anchor',{datum:new Date(c.a.t).toISOString(),art:c.a.type,wert:c.a.value||c.a.eff,mu:c.mu,sigma_w:c.sg,vorhersage:c.pred,schutz:c.guard,gelernt:c.upd},c.res&&c.a.type!=='ptest'?{median:c.res.med,p10:c.res.p10,p90:c.res.p90,sd:c.res.sd}:{r:c.learn.r}));
         for(let i=0;i<days.length;i++){
           this.prog={i,n:days.length,day:days[i]};this.ui();
-          const ctx={day:days[i],runs:byDay.get(days[i]),param:ftpParam};
-          for(const s of this.stages){const r=s.run(st,ctx);st=r.st;L(days[i],s.id,{runs:ctx.runs.length},r.note)}
-          out.push({day:days[i],run_ids:ctx.runs.map(r=>r.id),state:JSON.parse(JSON.stringify(st))});
+          const dr=byDay.get(days[i]),T=Math.max(...dr.map(r=>r.end||r.start));
+          const ak=ftpAnchorFor(chain,T),e=ftpEstimate({...base,T,anchor:ak?ak.an:null,learn:ak?ak.learn:null});
+          L(days[i],'diffusion',{sigma_t_w:e.sigT,weeks:e.weeks,median_A:e.medA},'fertig');
+          L(days[i],'hr_method',{eftp_ohne_hr:e.hr.eFtp0},e.hr.ok?{fall:e.hr.mode,lthr_kal:e.hr.lthrKal&&e.hr.lthrKal.val,delta_w:e.hr.delta,verschiebung_w:e.hr.shift,ftp_hr:e.hr.ftpHr,sigma_hr_w:e.hr.sigmaHr,a:e.hr.a,b:e.hr.b,tau_tage:e.hr.tau}:'keine Wirkung: '+e.hr.reason);
+          L(days[i],'bounds',{n:e.nb,mass_pct:e.mass,widen_w:e.widen,shift_w:e.shift},'fertig');
+          L(days[i],'result',{},{median:e.med,p10:e.p10,p90:e.p90,sigma_pct:e.sdPct,status:e.status});
+          out.push({day:days[i],run_ids:dr.map(r=>r.id),state:{hr:e.hr.ok?e.hr.ftpHr:null,t:T,med:e.med,p10:e.p10,p90:e.p90,sdPct:e.sdPct,status:e.status,mass:e.mass,widen:e.widen,shift:e.shift,nb:e.nb}});
           await new Promise(r=>setTimeout(r,0));
           if(this.again){aborted=true;break}   // neue Änderung während der Rechnung: von vorn mit den neuen Werten
         }
         if(aborted)continue;
         L(null,'end',{days:days.length},'fertig');
-        this.last={built_at:Date.now(),reason:why,changed_params:pc,days:out,log};
+        this.last={built_at:Date.now(),reason:why,changed_params:pc,days:out,log,anchors:chain.map(c=>({t:c.a.t,learn:c.learn}))};
         await kvPut('ftp_state',this.last);
       }while(this.again);
     }finally{this.running=false;this.prog=null;this.ui()}
@@ -4427,7 +4486,21 @@ function ftpBlocks(rows){
     b.cut=Math.round(b.cut);
     const stR=[],st=[];for(let x=b.s;x<=b.e;x++){const d=T[x]-b.t0;if(d>=P('rpm_stats_start_s'))stR.push(x);if(d>=b.cut)st.push(x)}
     const rp=stR.map(x=>C[x]).filter(v=>v!=null),hs=st.map(x=>H[x]).filter(v=>v!=null&&v>0);
-    b.medRpm=medianOf(rp);b.medHr=medianOf(hs);b.mad=b.medHr==null?null:medianOf(hs.map(v=>Math.abs(v-b.medHr)));
+    b.medRpm=medianOf(rp);b.medHr=medianOf(hs);
+    /* Bezugslinie der HR: bei Blöcken länger als drift_trend_window_s ein gleitender Median (Fenster drift_trend_window_s), sonst der Blockmedian;
+       MAD und Trinken-Schwelle beziehen sich auf die Abweichung von dieser Linie (Drift verfälscht sonst die Maske) */
+    let hrRef=()=>b.medHr;
+    const tw=P('drift_trend_window_s');
+    if(hs.length>1&&T[b.e]-T[b.s]>tw){
+      const ts=st.filter(x=>H[x]!=null&&H[x]>0),tt=ts.map(x=>T[x]),hh=ts.map(x=>H[x]),A=[],t00=tt[0],w2=tw/2;let lo=0,hi=0;
+      for(let t=t00;t<=tt[tt.length-1]+10;t+=10){
+        while(lo<tt.length&&tt[lo]<t-w2)lo++;while(hi<tt.length&&tt[hi]<=t+w2)hi++;
+        A.push(hi>lo?medianOf(hh.slice(lo,hi)):null)}
+      for(let i=0;i<A.length;i++)if(A[i]==null)A[i]=i?A[i-1]:b.medHr;
+      hrRef=x=>{const u=Math.max(0,(T[x]-t00)/10),i=Math.min(A.length-1,Math.floor(u)),f=Math.min(1,u-i),j=Math.min(A.length-1,i+1);return A[i]+(A[j]-A[i])*f};
+      b.hrTrend=Math.round((A[A.length-1]-A[0])*10)/10;
+    }
+    b.mad=b.medHr==null?null:medianOf(st.filter(x=>H[x]!=null&&H[x]>0).map(x=>Math.abs(H[x]-hrRef(x))));
     const set=(x,v)=>{if(!mask[x]){mask[x]=v;b.cnt[v-1]++}};
     /* 3a. Reinstehen: RPM mindestens stand_min_s lang unter max(65, 0,8·Median); die Folge und stand_after_s danach maskiert */
     if(b.medRpm!=null){
@@ -4442,7 +4515,7 @@ function ftpBlocks(rows){
     /* 3b. Trinken: nur HR nach oben (HR − Median > max(5 bpm, 3·MAD)) über mehr als drink_min_s und höchstens drink_max_s; Maske + drink_after_s danach.
           Liegt die Folge an einer Reinstehen-Maske (höchstens drink_stand_gap_s davor/danach), ist Reinstehen die Ursache: dann zählt sie zu Reinstehen, ohne Trinken-Maske */
     if(b.medHr!=null){
-      const thr=Math.max(P('drink_hr_threshold_bpm'),P('drink_mad_factor')*b.mad),up=x=>H[x]>0&&H[x]-b.medHr>thr,gap=P('drink_stand_gap_s');
+      const thr=Math.max(P('drink_hr_threshold_bpm'),P('drink_mad_factor')*b.mad),up=x=>H[x]>0&&H[x]-hrRef(x)>thr,gap=P('drink_stand_gap_s');
       for(let x=b.s;x<=b.e;){
         if(T[x]-b.t0<b.cut||!up(x)){x++;continue}
         const y=runEnd(x,b.e,up),L=T[y]-T[x]+1;
@@ -4558,10 +4631,10 @@ function ftpMixedFit(L){
    line_min_span_pct % FTP Spanne haben; sonst Rückfall (line_fallback_factor). Gewichte: Block s = q^w_q_exp · 1/√(1+(SE/se_s0)²) · (Erholung: recovery_weight);
    je Aktivität und Leistungsstufe ein Punkt mit Gewicht (Σs)^point_count_exp, mal 1/(1+Alter/τ), mal Bonus nahe der FTP (nur bis near_max_pct). Fit: gemischtes Modell + Huber.
    Gültig nur bei a zwischen a_min_factor und a_max_factor mal a_ref = (LTHR − line_b_ref_bpm)/FTP und SE(a) < line_slope_se_max_pct % von a. */
-function ftpLine(runs,dMs,ftpNow,lt){
+function ftpLine(runs,dMs,ftpNow,lt,opt){   // opt.both: auch Punkte nach dMs (Alter als Betrag), für LTHR_kal-Neuberechnung
   const P=ftpParam,[lo,hi]=P('hr_fit_range_pct'),bl=[];
-  runs.forEach(r=>{if(r.start>dMs)return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
-    if(pc>=lo&&pc<=hi)bl.push({p:p.p,y:p.hss,q:p.q,se:p.se,rec:!!p.recov,level:p.level,age:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
+  runs.forEach(r=>{if(r.start>dMs&&!(opt&&opt.both))return;r.points.forEach(p=>{const pc=p.p/ftpNow*100;
+    if(pc>=lo&&pc<=hi)bl.push({p:p.p,y:p.hss,q:p.q,se:p.se,rec:!!p.recov,level:p.level,age:opt&&opt.both?Math.abs(dMs-r.start)/864e5:Math.max(0,(dMs-r.start)/864e5),day:dayKey(r.start),start:r.start,run:r.id,nr:p.nr})})});
   const out={ok:false,reason:'',rows:[],pts:[],tau:null,nBlocks:bl.length};
   for(const tau of P('tau_weight_grid_days')){
     const sub=bl.filter(p=>p.age<=P('line_age_factor')*tau),days=new Set(sub.map(p=>p.day)).size;
@@ -4709,16 +4782,342 @@ async function ftpLineCard(host,sm,rows){
     saveBlob(new Blob(['date,run_id,block,power_w,h_ss,se,q,level,recovery,tau_up_s,tau_down_s,delta_bpm\n'+lines.join('\n')+'\n'],{type:'text/csv'}),'wattlink-block-points-'+new Date().toISOString().slice(0,10)+'.csv');toast('CSV exportiert')}},'Block-Punkte (CSV)'));
   redraw();
 }
+
+/* ───────── Schritt 4: Schranken pro Aktivität (untere Schranke aus Bestleistungen, obere nur bei RPE 5) ───────── */
+const BOUND_R_T=[3,5,10,20,60,90];
+function lnInterp(xs,ys,T){
+  if(T<=xs[0])return ys[0];if(T>=xs[xs.length-1])return ys[ys.length-1];
+  let i=0;while(T>xs[i+1])i++;
+  return ys[i]+(ys[i+1]-ys[i])*Math.log(T/xs[i])/Math.log(xs[i+1]/xs[i]);
+}
+let LEARN=null;   // gelernter Zustand {beta1,c,r:[R(3),R(5),R(10),R(20),R(60),R(90)]} der gerade laufenden Rechnung, null = Startwerte
+const withLearn=(l,fn)=>{const p=LEARN;LEARN=l||null;try{return fn()}finally{LEARN=p}};
+const ftpR=T=>lnInterp(BOUND_R_T,LEARN&&LEARN.r?LEARN.r:ftpParam('r_start'),T);   // R(30) liegt zwischen R(20) und R(60), linear in ln T
+/* ageWeeks: 0 = Tag der Aktivität (Aktivitätsseite), sonst Alter bis heute (Seite FTP-Schätzung) */
+function ftpBounds(sm,ageWeeks){
+  const mmp=sm.mmp||{},Ts=ftpParam('bound_durations_min'),du=ftpParam('bound_d_lower'),rows=[];let best=null;
+  Ts.forEach((T,i)=>{const p=mmp[T*60];if(p==null)return;const R=ftpR(T),B=p/R,r={T,p,R,B,du:du[i]};rows.push(r);if(!best||B>best.B)best=r});
+  const out={rows,age:ageWeeks,ok:false};
+  if(!best){out.reason='keine Bestleistungen';return out}
+  if(ageWeeks>ftpParam('bound_max_age_weeks')){out.reason='älter als '+ftpParam('bound_max_age_weeks')+' Wochen';return out}
+  if(best.B>500){out.reason='B über 500 W, Schranke ignoriert';out.B=best.B;out.Tstar=best.T;return out}
+  const B=best.B,dU=best.du+ftpParam('bound_g_lower_per_week')*ageWeeks;
+  out.ok=true;out.B=B;out.Tstar=best.T;out.dU=dU;out.B0=B-B*dU;
+  out.upper=sm.rpe===5;
+  if(out.upper){out.dO=best.du+ftpParam('bound_d_upper_extra')+ftpParam('bound_g_upper_per_week')*ageWeeks;out.B1=B+B*out.dO}
+  return out;
+}
+const fLower=(b,P)=>P<=b.B0?0:P>=b.B?1:(P-b.B0)/(b.B-b.B0);
+const fUpper=(b,P)=>!b.upper||P<=b.B?1:P>=b.B1?0:(b.B1-P)/(b.B1-b.B);
+const fBound=(b,P)=>Math.min(fLower(b,P),fUpper(b,P));
+function boundText(b){
+  const n=(x,d=1)=>(+x).toFixed(d).replace('.',','),L=['Untergrenzen B_T = P_T / R(T)'];
+  b.rows.forEach(r=>L.push(`${String(r.T).padStart(3)} min  ${String(r.p).padStart(4)} W  R ${n(r.R,3)}  B ${n(r.B)} W${r.T===b.Tstar?'  ← T*':''}`));
+  if(!b.ok)return L.concat(['',b.reason||'keine Schranke']).join('\n');
+  L.push('',`B = ${n(b.B)} W (T* = ${b.Tstar} min), Alter ${n(b.age,0)} Wochen`,
+    `Untere Schranke: Δ_u = B·${n(b.dU*100)} % = ${n(b.B-b.B0)} W, B_0 = ${n(b.B0)} W`);
+  L.push(b.upper?`Obere Schranke (RPE 5): Δ_o = B·${n(b.dO*100)} % = ${n(b.B1-b.B)} W, B_1 = ${n(b.B1)} W`:'Obere Schranke: keine (nur bei RPE 5)');
+  return L.join('\n');
+}
+function drawBoundChart(cv,b){
+  const Wd=cv.clientWidth||340,Ht=190,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,Wd,Ht);
+  if(!b.ok)return;
+  const Lm=30,Rm=10,Tp=10,Bm=22,x0=Math.floor((b.B0-0.15*b.B)/10)*10,x1=Math.ceil(((b.upper?b.B1:b.B)+0.15*b.B)/10)*10;
+  const X=v=>Lm+(v-x0)/(x1-x0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-v);
+  g.font='10.5px Outfit,Roboto,sans-serif';g.textBaseline='middle';g.lineWidth=1;
+  [0,.5,1].forEach(v=>{g.strokeStyle=`rgba(${TC.n},.13)`;g.beginPath();g.moveTo(Lm,Math.round(Y(v))+.5);g.lineTo(Wd-Rm,Math.round(Y(v))+.5);g.stroke();g.fillStyle=TC.ink3;g.textAlign='right';g.fillText(String(v).replace('.',','),Lm-4,Y(v))});
+  g.textAlign='center';const stp=x1-x0>150?50:25;for(let v=Math.ceil(x0/stp)*stp;v<=x1;v+=stp){g.fillStyle=TC.ink3;g.fillText(v+' W',X(v),Ht-9)}
+  const line=(fn,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();for(let i=0;i<=200;i++){const P=x0+(x1-x0)*i/200;i?g.lineTo(X(P),Y(fn(P))):g.moveTo(X(P),Y(fn(P)))}g.stroke()};
+  line(P=>fLower(b,P),'#3fa0ff',2);
+  if(b.upper)line(P=>fUpper(b,P),'#ff9f43',2);
+  g.setLineDash([4,4]);g.strokeStyle=`rgba(${TC.inkr},.45)`;g.lineWidth=1;g.beginPath();g.moveTo(X(b.B),Tp);g.lineTo(X(b.B),Ht-Bm);g.stroke();g.setLineDash([]);
+  g.fillStyle=`rgba(${TC.inkr},.7)`;g.textAlign='left';g.fillText('B',X(b.B)+3,Tp+6);
+}
+async function ftpBoundCard(host,sm,rows){
+  const stt=await kvGet('ftp_state'),an=((stt&&stt.anchors)||[]).filter(x=>x.t<=sm.start).pop(),   // gelernte R(T) des letzten Ankers vor dieser Aktivität
+    b=withLearn(an&&an.learn,()=>ftpBounds({...sm,mmp:sm.mmpv===MMP_V&&sm.mmp?sm.mmp:meanMax(rows)},0)),cv=h('canvas',{style:'width:100%;height:190px;display:block'}),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},boundText(b));
+  host.append(h('div',{class:'sub'},'FTP-Modell: Schranken'),h('div',{class:'glass pad'},cv,tab));
+  drawBoundChart(cv,b);
+}
 /* FTP-Seite (Schritt 5, erster Teil): Gerade HR_ss(P) über alle Aktivitäten bis jetzt, Punkte wählbar */
+
+/* ───────── FTP-Modell V5, Schritt 6a: eFTP-Kern (Prior, Diffusion, Schranken mit 5-%-Regel, Median/P10/P90/Status); HR-Methode folgt in 6b/6c ───────── */
+const lthrSigma=()=>S.settings.lthr?ftpParam('lthr_sigma_manual_bpm'):S.settings.hrMaxManual?ftpParam('lthr_sigma_manual_hr_max_bpm'):ftpParam('lthr_sigma_formula_hr_max_bpm');
+const ftpPriorDate=runs=>{const d=S.settings.ftpPriorDate;if(d&&isFinite(Date.parse(d+'T00:00')))return Date.parse(d+'T00:00');
+  const t=runs&&runs.length?Math.min(...runs.map(r=>r.start)):Date.now();const x=new Date(t);x.setHours(0,0,0,0);return x.getTime()};
+const gridMk=()=>{const mn=ftpParam('grid_min_w'),mx=ftpParam('grid_max_w'),st=ftpParam('grid_step_w');return{mn,mx,st,n:Math.round((mx-mn)/st)+1}};
+const dNorm=d=>{let s=0;for(const v of d)s+=v;return s>0?d.map(v=>v/s):d.slice()};
+function dStat(G,d){
+  const q=p=>{let c=0;for(let i=0;i<d.length;i++){c+=d[i];if(c>=p)return G.mn+i*G.st}return G.mx};
+  let m=0,v=0;d.forEach((x,i)=>{m+=x*(G.mn+i*G.st)});d.forEach((x,i)=>{v+=x*(G.mn+i*G.st-m)**2});
+  const med=q(.5);return{med,p10:q(.1),p90:q(.9),sd:Math.sqrt(v),sdPct:Math.sqrt(v)/med*100};
+}
+function dPrior(G,ftp,src){
+  const sg=src==='measured'?ftpParam('prior_sigma_measured_w'):ftpParam('prior_sigma_estimated_w');
+  return dNorm(Array.from({length:G.n},(_,i)=>Math.exp(-.5*((G.mn+i*G.st-ftp)/sg)**2)));
+}
+/* Weichzeichnen: gewichteter Mittelwert der Nachbarn (bis ±3σ, Gewicht exp(−½·(Abstand/σ)²)), am Rand neu normiert */
+function dBlur(G,d,sig){
+  if(!(sig>=G.st*.3))return d.slice();
+  const r=Math.ceil(3*sig/G.st),w=Array.from({length:r+1},(_,k)=>Math.exp(-.5*(k*G.st/sig)**2)),o=new Array(d.length);
+  for(let i=0;i<d.length;i++){let a=0,b=0;for(let j=Math.max(0,i-r);j<=Math.min(d.length-1,i+r);j++){const x=w[Math.abs(j-i)];a+=x*d[j];b+=x}o[i]=a/b}
+  return o;
+}
+/* Schranken-Faktor einer Aktivität, k = Verschiebung in W (untere nach unten, obere nach oben) */
+function fShift(b,P,k){
+  const l0=b.B0-k,l1=b.B-k;let f=P<=l0?0:P>=l1?1:(P-l0)/(l1-l0);
+  if(b.upper){const u0=b.B+k,u1=b.B1+k;f=Math.min(f,P<=u0?1:P>=u1?0:(u1-P)/(u1-u0))}
+  return f;
+}
+function dBounds(G,d0,bl){
+  const f=(P,k)=>{let m=1;for(const b of bl){const x=fShift(b,P,k);if(x<m)m=x}return m};
+  const mass=(d,k)=>{let s=0;d.forEach((x,i)=>{s+=x*f(G.mn+i*G.st,k)});return s};   // d ist normiert
+  const out={d:d0,mass:1,widen:0,shift:0};
+  if(!bl.length)return out;
+  const min=ftpParam('mass_min_pct')/100;let d=d0,m=mass(d,0);
+  if(m<=min){
+    for(const sg of ftpParam('widen_sigma_steps_w')){d=dNorm(dBlur(G,d0,sg));out.widen=sg;m=mass(d,0);if(m>min)break}
+    let k=0;const st=ftpParam('shift_step_w');
+    while(m<=min&&k<G.mx){k+=st;m=mass(d,k)}
+    out.shift=k;out.k=k;
+  }
+  const k=out.shift||0;out.mass=Math.round(m*10000)/100;
+  const o=d.map((x,i)=>x*f(G.mn+i*G.st,k));out.d=dNorm(o);if(!(o.some(v=>v>0)))out.d=d;
+  return out;
+}
+
+/* LTHR_kal = a·eFTP_A + b (a, b der Geraden am Ankerdatum, eFTP_A = Median von D_A); gibt es dort keine Gerade, gilt die des ersten Tages danach mit Gerade;
+   ab 14 Tage nach dem Anker einmal neu aus der Geraden zum Ankerdatum mit Daten von beiden Seiten. ctx.memo spart Doppelrechnung */
+function ftpLthrKal(ctx,an,eftpA,lt){
+  const late=ctx.T>=an.t+ftpParam('lthr_cal_recalc_days')*864e5,key=an.t+'|'+late,m=ctx.memo=ctx.memo||{};
+  if(m[key]&&m[key].val!=null)return m[key];
+  let out={val:null};
+  const LA=ftpLine(ctx.lineRuns,an.t,eftpA,lt);
+  if(LA.ok)out={val:LA.a*eftpA+LA.b,from:'Anker',a:LA.a,b:LA.b};
+  else for(const d of (ctx.days||[]).filter(d=>d>an.t&&d<=ctx.T)){const L2=ftpLine(ctx.lineRuns,d,eftpA,lt);if(L2.ok){out={val:L2.a*eftpA+L2.b,from:'erster Tag mit Gerade',a:L2.a,b:L2.b,t:d};break}}
+  if(late){const LB=ftpLine(ctx.lineRuns,an.t,eftpA,lt,{both:true});if(LB.ok)out={val:LB.a*eftpA+LB.b,from:'Neuberechnung nach '+ftpParam('lthr_cal_recalc_days')+' Tagen',a:LB.a,b:LB.b}}
+  if(out.val!=null)out.val=Math.round(out.val*10)/10;
+  return m[key]=out;
+}
+
+/* Anker (Schritt 7a): Rampentest oder manuell, gespeichert in S.settings.ftpAnchors [{id,t,type,value,sigma,note}].
+   Je Anker: Vorhersage D_vor (Neuberechnung für t ohne den Anker, mit dem vorigen Anker als Start), Schutz vor falschem Prior, D_A,neu = D_vor · L. */
+function ftpAnchorChain(base){
+  const G=gridMk(),list=(S.settings.ftpAnchors||[]).slice().sort((a,b)=>a.t-b.t),out=[],memo=base.memo||{};
+  const P=ftpParam,l0={beta1:P('beta_ramp_start'),c:P('c_hr_start'),r:P('r_start').slice()};let prev=null;
+  for(const a of list){
+    const lv=prev?prev.learn:l0,runs=a.runId?base.runs.filter(r=>r.id!==a.runId):base.runs;
+    const pred=ftpEstimate({...base,runs,T:a.t,anchor:prev?prev.an:null,memo,learn:lv});
+    if(a.type==='ptest'){   /* P(T)-Test: ändert nur R(T), keine Verteilung, kein neues t_A */
+      const learn={beta1:lv.beta1,c:lv.c,r:lv.r.slice()},rr=learn.r,upd=[],g=P('r_min_gap'),E=a.eff||{},idx={5:1,10:2,20:3},old=rr.slice();
+      if(pred.sdPct<=P('r_stable_sigma_pct')){
+        Object.keys(E).forEach(T=>{const i=idx[T],rt=E[T]/pred.med;rr[i]+=P('r_rate_test')*(rt-rr[i])});
+        upd.push(`stabil (σ ${pred.sdPct} %): R(T) direkt zu P_T/eFTP (eFTP ${pred.med} W)`);
+      }else{
+        const pair=(i,j,pa,pb)=>{const q=rr[i]/rr[j],qt=pa/pb,f=Math.pow(qt/q,.25);rr[i]*=f;rr[j]/=f};
+        if(E[5]&&E[10])pair(1,2,E[5],E[10]);
+        if(E[10]&&E[20])pair(2,3,E[10],E[20]);
+        upd.push(`nicht stabil (σ ${pred.sdPct} %): nur die Verhältnisse R(5)/R(10) und R(10)/R(20)`);
+      }
+      rr[2]=Math.min(rr[2],rr[1]-g);rr[3]=Math.min(rr[3],rr[2]-g);rr[3]=Math.max(rr[3],1+g);rr[0]=rr[1]*P('r3_over_r5');
+      [[1,5],[2,10],[3,20]].forEach(([i,T])=>{if(Math.abs(rr[i]-old[i])>5e-4)upd.push(`R(${T}) ${old[i].toFixed(3)} → ${rr[i].toFixed(3)}`)});
+      const r={a,mu:null,sg:null,guard:false,pred:{med:pred.med,sd:pred.sd},res:prev?prev.res:null,an:prev?prev.an:null,learn,upd};
+      out.push(r);prev=r;continue;
+    }
+    const t20=a.type==='test20',A=a.type==='ramp'?P('ramp_factor')*a.value:a.value,mu=a.type==='ramp'?A*lv.beta1:t20?a.value/lv.r[3]:a.value;
+    const sgL=t20?P('test20_sigma_left_pct')/100*mu:null,sgR=t20?P('test20_sigma_right_pct')/100*mu:null;   // 20-min-Test: zweiteilig (kann zu wenig anzeigen, nie zu viel)
+    const sg=a.type==='ramp'?P('ramp_sigma_pct')/100*mu:t20?(mu>pred.med?sgL:sgR):(a.sigma>0?a.sigma:P('manual_anchor_default_sigma_pct')/100*a.value);   // für Schutz und k: die Seite, auf der die Vorhersage liegt
+    const guard=Math.abs(mu-pred.med)>P('prior_guard_sigmas')*Math.sqrt(pred.sd**2+sg**2);
+    const dv=guard?dNorm(dBlur(G,pred.dB,Math.sqrt(3)*pred.sd)):pred.dB;
+    const Lk=Array.from({length:G.n},(_,i)=>{const x=G.mn+i*G.st;return Math.exp(-.5*((x-mu)/(t20?(x<mu?sgL:sgR):sg))**2)});
+    let D=dNorm(dv.map((v,i)=>v*Lk[i]));if(!D.some(v=>v>0))D=dNorm(Lk);
+    const res=dStat(G,D),ftpS=res.med,learn={beta1:lv.beta1,c:lv.c,r:lv.r.slice()},upd=[];
+    /* β1 lernen (nur Rampentest) */
+    if(a.type==='ramp'){const k=pred.sd<=sg?P('beta_rate_good'):P('beta_rate_poor');learn.beta1=lv.beta1+k*(ftpS/A-lv.beta1);upd.push(`β1 ${lv.beta1.toFixed(3)} → ${learn.beta1.toFixed(3)} (k ${k})`)}
+    /* R(20) lernen (nur 20-min-Test), β2 = 1/(0,95·R(20)) folgt daraus */
+    if(t20){const k=pred.sd<=sg?P('beta_rate_good'):P('beta_rate_poor'),rr=learn.r,o=rr[3];rr[3]=o+k*(a.value/ftpS-o);
+      const g=P('r_min_gap');rr[3]=Math.max(1+g,Math.min(rr[3],rr[2]-g));upd.push(`R(20) ${o.toFixed(3)} → ${rr[3].toFixed(3)} (k ${k}), β2 ${(1/(.95*rr[3])).toFixed(3)}`)}
+    /* c_HR lernen: nur wenn Fall b galt und |Δ_roh| ≥ 4 % von eFTP_A,alt */
+    const hb=pred.hr;
+    if(hb&&hb.mode==='b'&&hb.ok&&Math.abs(hb.delta)>=P('c_hr_min_delta_pct')/100*pred.medA){
+      learn.c=Math.max(P('c_hr_min'),Math.min(P('c_hr_max'),lv.c+P('c_hr_rate')*((ftpS-pred.medA)/hb.delta-lv.c)));upd.push(`c_HR ${lv.c.toFixed(2)} → ${learn.c.toFixed(2)}`)}
+    /* R(T) bei verletzter unterer Schranke: FTP* mehr als 3 % unter B; nur nach oben, nur R(5), R(10), R(20) (T* = 3 min wirkt über das feste Verhältnis auf R(5)) */
+    const declined=hb&&hb.mode==='b'&&hb.ok&&hb.delta<=-.03*pred.medA;
+    if(!declined){
+      let best=null;
+      for(const b of pred.bl){
+        if(ftpS>=b.B*(1-P('r_violation_pct')/100))continue;
+        const row=b.rows.find(x=>x.T===b.Tstar),T=b.Tstar,idx=T===3?1:[5,10,20].indexOf(T)>=0?[1,2,3][[5,10,20].indexOf(T)]:-1;
+        if(!row||idx<0)continue;
+        const target=row.p/ftpS/(T===3?P('r3_over_r5'):1),gap=target-lv.r[idx],age=(a.t-b.start)/6048e5;
+        if(gap>0&&(!best||gap>best.gap))best={idx,T,gap,target,age,run:b.run}
+      }
+      if(best){const kR=P('r_violation_rate')*Math.max(0,1-best.age/P('r_violation_max_age_weeks'));
+        if(kR>0){const rr=learn.r,old=rr.slice();rr[best.idx]+=kR*best.gap;
+          const g=P('r_min_gap');rr[2]=Math.min(rr[2],rr[1]-g);rr[3]=Math.min(rr[3],rr[2]-g);rr[3]=Math.max(rr[3],1+g);rr[0]=rr[1]*P('r3_over_r5');
+          upd.push(`R(${[3,5,10,20,60,90][best.idx]}) ${old[best.idx].toFixed(3)} → ${rr[best.idx].toFixed(3)} (Schranke ${best.T} min verletzt, k_R ${kR.toFixed(2)})`)}}
+    }
+    const r={a,mu:Math.round(mu*10)/10,sg:Math.round(sg*10)/10,sgL:t20?Math.round(sgL*10)/10:null,sgR:t20?Math.round(sgR*10)/10:null,guard,pred:{med:pred.med,sd:pred.sd},res,an:{t:a.t,d:D,runId:a.runId||null},learn,upd};
+    out.push(r);prev=r;
+  }
+  return out;
+}
+const ftpAnchorFor=(chain,T)=>{let k=null;for(const c of chain)if(c.a.t<=T)k=c;return k};
+const ftpLastAnchor=(chain,T)=>{let k=null;for(const c of chain)if(c.a.t<=T&&c.a.type!=='ptest')k=c;return k};
+/* ctx: {ftp, src, tPrior, T (ms), runs:[{id,start,mmp,rpe}], optional anchor {t,d,runId}, days, lineRuns} → alle vier Verteilungen und das Ergebnis */
+function ftpEstimate(ctx){return withLearn(ctx.learn,()=>ftpEstimate0(ctx))}
+function ftpEstimate0(ctx){
+  const G=gridMk(),an=ctx.anchor||null,tA=an?an.t:ctx.tPrior,dA=an?dNorm(an.d):dPrior(G,ctx.ftp,ctx.src),sA=dStat(G,dA),weeks=Math.max(0,(ctx.T-tA)/6048e5),
+    sigT=ftpParam('diffusion_pct_per_sqrt_week')/100*sA.med*Math.sqrt(weeks),dDiff=dNorm(dBlur(G,dA,sigT));
+  const bl=[];(ctx.runs||[]).forEach(r=>{if(!r.mmp||r.start<tA||r.start>ctx.T||(an&&(r.start<=tA||r.id===an.runId)))return;const b=ftpBounds({mmp:r.mmp,rpe:r.rpe},(ctx.T-r.start)/6048e5);if(b.ok){b.run=r.id;b.start=r.start;bl.push(b)}});
+  /* HR-Methode Fall a (ohne LTHR_kal): Gerade zum Datum T; ihre Prozentgrenzen beziehen sich auf die eFTP ohne HR-Methode (Diffusion und Schranken) */
+  const lt=ctx.lt||lthr(),ltSig=ctx.ltSig||lthrSigma(),eFtp0=dStat(G,dBounds(G,dDiff,bl).d).med,L=ctx.lineRuns?ftpLine(ctx.lineRuns,ctx.T,eFtp0,lt):null;
+  let dHr=dDiff;const hr={ok:false,reason:L?L.reason:'keine Block-Punkte',eFtp0,mode:'a'};
+  const lk=an&&ctx.lineRuns?ftpLthrKal(ctx,an,sA.med,lt):null;
+  if(lk&&lk.val!=null)hr.lthrKal=lk;
+  if(L&&L.ok&&lk&&lk.val!=null){
+    /* Fall b: nur die Veränderung gegenüber dem Anker, Verschiebung um c_HR·Δ, kein Weichzeichnen */
+    const cap=ftpParam('hr_shift_cap_pct')/100*sA.med,raw=(lk.val-L.b)/L.a-sA.med,dl=Math.max(-cap,Math.min(cap,raw)),sh=(LEARN&&LEARN.c!=null?LEARN.c:ftpParam('c_hr_start'))*dl;
+    dHr=dNorm(dDiff.map((_,i)=>{const x=(i*G.st-sh)/G.st,i0=Math.floor(x),f=x-i0,a=i0>=0&&i0<G.n?dDiff[i0]:0,b=i0+1>=0&&i0+1<G.n?dDiff[i0+1]:0;return a*(1-f)+b*f}));
+    if(!dHr.some(v=>v>0))dHr=dDiff;
+    else Object.assign(hr,{ok:true,mode:'b',delta:Math.round(raw*10)/10,deltaCapped:Math.round(dl*10)/10,shift:Math.round(sh*10)/10,a:L.a,b:L.b,tau:L.tau,reduced:!!L.reduced});
+  }else if(L&&L.ok){
+    const ftpHr=(lt-L.b)/L.a,sg=Math.sqrt(ltSig**2+ftpParam('hr_line_error_bpm')**2)/L.a;
+    dHr=dNorm(dDiff.map((v,i)=>v*Math.exp(-.5*((G.mn+i*G.st-ftpHr)/sg)**2)));
+    if(!dHr.some(v=>v>0))dHr=dDiff;   // Wert weit außerhalb des Rasters: keine Wirkung
+    else Object.assign(hr,{ok:true,ftpHr:Math.round(ftpHr*10)/10,sigmaHr:Math.round(sg*10)/10,a:L.a,b:L.b,reduced:!!L.reduced,tau:L.tau});
+  }
+  const B=dBounds(G,dHr,bl),s=dStat(G,B.d),st=s.sdPct<=ftpParam('status_good_sigma_pct')?'belastbar':s.sdPct<=ftpParam('status_caution_sigma_pct')?'mit Vorbehalt':'ungenau';
+  const r1=x=>Math.round(x*10)/10;
+  return{G,dA,dDiff,dHr,dB:B.d,bl,hr,L,an,medA:sA.med,sigT:r1(sigT),weeks:r1(weeks),nb:bl.length,mass:B.mass,widen:B.widen,shift:B.shift,
+    med:s.med,p10:s.p10,p90:s.p90,sd:r1(s.sd),sdPct:r1(s.sdPct),status:st};
+}
 V.ftp={enter(){ftpPage()},redraw(){}};
+/* Schranken aller Aktivitäten (höchstens bound_max_age_weeks alt) mit dem Alter bis jetzt */
+async function ftpBoundsAll(learn){
+  const now=Date.now(),out=[];
+  for(const r of await runList()){
+    const age=(now-r.start)/6048e5;if(age>ftpParam('bound_max_age_weeks'))continue;
+    let mmp=r.mmpv===MMP_V?r.mmp:null;
+    if(!mmp){try{const rc=await runGet(r.id);if(rc&&rc.rows)mmp=meanMax(rc.rows)}catch(e){}}
+    if(!mmp)continue;
+    const b=withLearn(learn,()=>ftpBounds({mmp,rpe:r.rpe},age));if(b.ok)out.push({run:r,b});
+  }
+  return out.sort((x,y)=>y.run.start-x.run.start);
+}
+function drawBoundsAll(cv,list){
+  const Wd=cv.clientWidth||340,Ht=200,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,Wd,Ht);
+  if(!list.length)return;
+  const lo=Math.min(...list.map(k=>k.b.B0)),hi=Math.max(...list.map(k=>k.b.upper?k.b.B1:k.b.B));
+  const x0=Math.floor((lo-.1*lo)/10)*10,x1=Math.ceil((hi+.1*hi)/10)*10,Lm=30,Rm=10,Tp=10,Bm=22;
+  const X=v=>Lm+(v-x0)/(x1-x0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-v);
+  g.font='10.5px Outfit,Roboto,sans-serif';g.textBaseline='middle';g.lineWidth=1;
+  [0,.5,1].forEach(v=>{g.strokeStyle=`rgba(${TC.n},.13)`;g.beginPath();g.moveTo(Lm,Math.round(Y(v))+.5);g.lineTo(Wd-Rm,Math.round(Y(v))+.5);g.stroke();g.fillStyle=TC.ink3;g.textAlign='right';g.fillText(String(v).replace('.',','),Lm-4,Y(v))});
+  g.textAlign='center';const stp=x1-x0>200?50:25;for(let v=Math.ceil(x0/stp)*stp;v<=x1;v+=stp){g.fillStyle=TC.ink3;g.fillText(v+' W',X(v),Ht-9)}
+  const line=(fn,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();for(let i=0;i<=240;i++){const P=x0+(x1-x0)*i/240;i?g.lineTo(X(P),Y(fn(P))):g.moveTo(X(P),Y(fn(P)))}g.stroke()};
+  list.forEach(k=>{line(P=>fLower(k.b,P),'rgba(63,160,255,.4)',1);if(k.b.upper)line(P=>fUpper(k.b,P),'rgba(255,159,67,.5)',1)});
+  line(P=>Math.min(...list.map(k=>fBound(k.b,P))),'#ff3d9a',2.5);
+}
+function drawGridChart(cv,e){
+  const Wd=cv.clientWidth||340,Ht=210,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,Wd,Ht);
+  const G=e.G,ds=[e.dA,e.dDiff,e.dHr,e.dB],mx=Math.max(...ds.map(d=>Math.max(...d)));
+  let lo=G.n,hi=0;ds.forEach(d=>d.forEach((v,i)=>{if(v>mx*.01){lo=Math.min(lo,i);hi=Math.max(hi,i)}}));
+  const x0=Math.floor((G.mn+Math.max(0,lo-8)*G.st)/10)*10,x1=Math.ceil((G.mn+Math.min(G.n-1,hi+8)*G.st)/10)*10,Lm=10,Rm=10,Tp=10,Bm=22;
+  const X=v=>Lm+(v-x0)/(x1-x0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-v/(mx*1.08));
+  g.font='10.5px Outfit,Roboto,sans-serif';g.textBaseline='middle';g.textAlign='center';
+  const stp=x1-x0>150?25:10;for(let v=Math.ceil(x0/stp)*stp;v<=x1;v+=stp){g.fillStyle=TC.ink3;g.fillText(v+' W',X(v),Ht-9)}
+  const line=(d,col,w,dash)=>{g.setLineDash(dash||[]);g.strokeStyle=col;g.lineWidth=w;g.beginPath();d.forEach((v,i)=>{const x=X(G.mn+i*G.st);i?g.lineTo(x,Y(v)):g.moveTo(x,Y(v))});g.stroke();g.setLineDash([])};
+  line(e.dA,`rgba(${TC.n},.6)`,1.5,[4,4]);line(e.dDiff,'#3fa0ff',1.5);if(e.hr.ok)line(e.dHr,'#ff9f43',1.5);line(e.dB,'#ff3d9a',2.5);
+  [[e.p10,[2,4]],[e.med,[]],[e.p90,[2,4]]].forEach(([v,da])=>{g.setLineDash(da);g.strokeStyle=`rgba(${TC.inkr},.55)`;g.lineWidth=1;g.beginPath();g.moveTo(X(v),Tp);g.lineTo(X(v),Ht-Bm);g.stroke();g.setLineDash([])});
+}
+function drawHistChart(cv,days,now){
+  const Wd=cv.clientWidth||340,Ht=190,dpr=window.devicePixelRatio||1;cv.width=Math.round(Wd*dpr);cv.height=Math.round(Ht*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,Wd,Ht);
+  const pts=days.map(d=>({t:d.t,...d.s}));if(now)pts.push({t:now.t,...now});
+  if(!pts.length)return;
+  const t0=pts[0].t,t1=Math.max(pts[pts.length-1].t,t0+864e5),ftp=S.settings.ftp;
+  const vs=pts.flatMap(p=>[p.p10,p.p90]).concat(ftp),lo=Math.floor((Math.min(...vs)-5)/10)*10,hi=Math.ceil((Math.max(...vs)+5)/10)*10,Lm=34,Rm=10,Tp=10,Bm=22;
+  const X=t=>Lm+(t-t0)/(t1-t0)*(Wd-Lm-Rm),Y=v=>Tp+(Ht-Tp-Bm)*(1-(v-lo)/(hi-lo));
+  g.font='10.5px Outfit,Roboto,sans-serif';g.textBaseline='middle';g.lineWidth=1;
+  for(let v=lo;v<=hi;v+=10){g.strokeStyle=`rgba(${TC.n},.13)`;g.beginPath();g.moveTo(Lm,Math.round(Y(v))+.5);g.lineTo(Wd-Rm,Math.round(Y(v))+.5);g.stroke();g.fillStyle=TC.ink3;g.textAlign='right';g.fillText(v,Lm-4,Y(v))}
+  g.textAlign='center';const fd=t=>{const d=new Date(t);return d.getDate()+'.'+(d.getMonth()+1)+'.'};[t0,t1].forEach((t,i)=>{g.textAlign=i?'right':'left';g.fillStyle=TC.ink3;g.fillText(fd(t),X(t),Ht-9)});
+  g.setLineDash([5,4]);g.strokeStyle=`rgba(${TC.inkr},.4)`;g.beginPath();g.moveTo(Lm,Y(ftp));g.lineTo(Wd-Rm,Y(ftp));g.stroke();g.setLineDash([]);
+  g.fillStyle='rgba(255,61,154,.16)';g.beginPath();pts.forEach((p,i)=>{i?g.lineTo(X(p.t),Y(p.p90)):g.moveTo(X(p.t),Y(p.p90))});for(let i=pts.length-1;i>=0;i--)g.lineTo(X(pts[i].t),Y(pts[i].p10));g.closePath();g.fill();
+  g.strokeStyle='#ff3d9a';g.lineWidth=2;g.beginPath();pts.forEach((p,i)=>{i?g.lineTo(X(p.t),Y(p.med)):g.moveTo(X(p.t),Y(p.med))});g.stroke();
+  pts.forEach(p=>{g.fillStyle='#ff3d9a';g.beginPath();g.arc(X(p.t),Y(p.med),2.5,0,7);g.fill()});
+}
 async function ftpPage(){
   const host=$('#ftp-body');host.replaceChildren();
+  const bcv=h('canvas',{style:'width:100%;height:200px;display:block'}),btab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
   const cv=h('canvas',{style:'width:100%;height:230px;display:block'}),pk=h('pre',{class:'plog'},'Punkt antippen für Details'),tab=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'},'Rechnet …');
-  host.append(h('div',{class:'sub'},'HR_ss(P)-Gerade'),h('div',{class:'glass pad'},cv,pk,tab));
+  const lern=h('pre',{class:'plog',style:'white-space:pre;overflow-x:auto'}),alist=h('div',{style:'overflow-x:auto'}),aform=h('div',{class:'addrow',style:'flex-wrap:wrap;gap:8px;margin-top:10px'});
+  const ecv=h('canvas',{style:'width:100%;height:210px;display:block'}),etxt=h('pre',{class:'plog',style:'white-space:pre-wrap'},'Rechnet …'),big=h('div',{class:'big'},'…'),
+    hcv=h('canvas',{style:'width:100%;height:190px;display:block'}),eleg=h('div',{class:'hint'},'Grau gestrichelt: D_A (Prior) · Blau: nach Diffusion · Orange: nach HR-Methode · Rosa: nach Schranken · Linien: P10, Median, P90'),
+    pd=h('input',{type:'date',class:'inp',style:'width:auto'});
+  host.append(h('div',{class:'ptitle',style:'margin:0 4px 12px'},'FTP-Schätzung'),h('div',{class:'sub'},'eFTP'),h('div',{class:'glass pad'},big,etxt,ecv,eleg,h('div',{class:'addrow'},h('span',{class:'hint',style:'margin:0 8px 0 0'},'Datum der Start-FTP (t_A)'),pd)),
+    h('div',{class:'sub'},'eFTP-Verlauf'),h('div',{class:'glass pad'},hcv),
+    h('div',{class:'sub'},'Schranken'),h('div',{class:'glass pad'},bcv,btab),h('div',{class:'sub'},'HR_ss(P)-Gerade'),h('div',{class:'glass pad'},cv,pk,tab),h('div',{class:'sub'},'Anker'),h('div',{class:'glass pad'},alist,aform),h('div',{class:'sub'},'Gelernte Werte'),h('div',{class:'glass pad'},lern));
+  const n=(x,d=3)=>(+x).toFixed(d).replace('.',',');
+  let lk0=null;const lernT=()=>(ak&&ak.learn?'Gelernt bis zum letzten Anker (Startwerte: R 5/10/20 min '+ftpParam('r_start').slice(1,4).join('/')+', β1 '+ftpParam('beta_ramp_start')+', c_HR '+ftpParam('c_hr_start')+').\n':'Alle Werte sind noch Startwerte (sie ändern sich mit den Ankern).\n')
+    +'R(T): '+withLearn(ak?ak.learn:null,()=>[3,5,10,20,30,60,90].map(T=>`${T} min ${n(ftpR(T))}`).join(' · '))
+    +`\nβ2 (20-min-Test) ${n(1/(.95*(ak?ak.learn.r[3]:ftpParam('r_start')[3])),3)} · β1 (Rampentest) ${n(ak?ak.learn.beta1:ftpParam('beta_ramp_start'),3)} · c_HR ${n(ak?ak.learn.c:ftpParam('c_hr_start'),2)} · LTHR_kal: `+(lk0&&lk0.val!=null?n(lk0.val,1)+' bpm ('+lk0.from+')':'noch nicht gesetzt');
+  /* Aktivitäten mit Bestleistungen */
+  const runs=(await runList()).sort((a,b)=>a.start-b.start),ri=[];
+  for(const r of runs){let mmp=r.mmpv===MMP_V?r.mmp:null;if(!mmp){try{const rc=await runGet(r.id);if(rc&&rc.rows)mmp=meanMax(rc.rows)}catch(e){}}ri.push({id:r.id,start:r.start,mmp,rpe:r.rpe})}
+  if(cur()!=='ftp')return;
+  const tP=ftpPriorDate(runs);pd.value=new Date(tP-new Date(tP).getTimezoneOffset()*6e4).toISOString().slice(0,10);
+  pd.onchange=()=>{if(pd.value){S.settings.ftpPriorDate=pd.value;save();FtpCalc.run('Start-Datum geändert').then(()=>{if(cur()==='ftp')ftpPage()})}};
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
+  if(cur()!=='ftp')return;
+  const now=Date.now(),base={ftp:S.settings.ftp,src:S.settings.ftpSource,tPrior:tP,runs:ri,lineRuns:Object.values((st&&st.points)||{}),days:ri.map(r=>r.start),memo:{}},
+    chain=ftpAnchorChain(base),ak=ftpAnchorFor(chain,now),la=ftpLastAnchor(chain,now),e=ftpEstimate({...base,T:now,anchor:ak?ak.an:null,learn:ak?ak.learn:null});
+  lk0=e.hr.lthrKal;lern.textContent=lernT();
+  big.innerHTML=`${e.med} W<span style="margin-left:10px;font-size:14px;color:var(--ink2)">${e.status}</span>`;
+  etxt.textContent=`P10 ${e.p10} W · P90 ${e.p90} W · σ ${n(e.sdPct,1)} % (${e.sd} W)\nStart-FTP ${S.settings.ftp} W (${S.settings.ftpSource==='measured'?'gemessen, σ '+ftpParam('prior_sigma_measured_w'):'geschätzt, σ '+ftpParam('prior_sigma_estimated_w')} W)\n`
+    +`\nHR-Methode (${e.hr.mode==='b'?'Fall b':'Fall a'}): `+(e.hr.mode==='b'&&e.hr.ok?`LTHR_kal ${n(e.hr.lthrKal.val,1)} bpm (${e.hr.lthrKal.from}), Δ ${n(e.hr.delta,1)} W${e.hr.deltaCapped!==e.hr.delta?' (gedeckelt '+n(e.hr.deltaCapped,1)+' W)':''}, c_HR ${n(ftpParam('c_hr_start'),2)} → Verschiebung ${n(e.hr.shift,1)} W`:e.hr.ok?`FTP_HR ${n(e.hr.ftpHr,1)} W, σ_HR ${n(e.hr.sigmaHr,1)} W (a ${n(e.hr.a)}, b ${n(e.hr.b,1)}, τ ${e.hr.tau} Tage${e.hr.reduced?', eingeschränkt':''}), eFTP ohne HR ${e.hr.eFtp0} W`:`keine Wirkung (${e.hr.reason})`)
+    +`\nDiffusion: ${n(e.weeks,1)} Wochen seit t_A → σ_t ${n(e.sigT,1)} W · Schranken: ${e.nb}, übrig ${n(e.mass,1)} %`+(e.widen?`, verbreitert um ${e.widen} W`:'')+(e.shift?`, Schranken um ${e.shift} W verschoben`:'')
+    +(la?`\nLetzter Anker: ${new Date(la.a.t).toISOString().slice(0,10)} (${la.a.type==='ramp'?'Rampentest':la.a.type==='test20'?'20-min-Test':'manuell'}), eFTP_A ${la.res.med} W`:'')+'\nDie offizielle FTP ändert sich nie automatisch.';
+  drawGridChart(ecv,e);
+  let stt=await kvGet('ftp_state');if(!stt){await FtpCalc.run('Verlauf fehlt');stt=await kvGet('ftp_state')}
+  if(cur()!=='ftp')return;
+  drawHistChart(hcv,((stt&&stt.days)||[]).filter(d=>d.state&&d.state.med).map(d=>({t:d.state.t,s:d.state})),{t:now,med:e.med,p10:e.p10,p90:e.p90});
+  /* Anker-Liste und Eingabe */
+  const tz=x=>new Date(x-new Date(x).getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' ');
+  const artN={ramp:'Rampentest (automatisch)',ptest:'P(T)-Test (automatisch)',test20:'20-min-Test (automatisch)',manual:'Manuell'};
+  const paintA=()=>{
+    alist.replaceChildren();
+    if(!chain.length){alist.append(h('div',{class:'hint'},'Noch kein Anker. Gültige Rampentests werden automatisch zu Ankern, andere Werte (z. B. Labortest) trägst du manuell ein. Ohne Anker tragen Prior, HR-Methode (Fall a) und Schranken die Schätzung.'));return}
+    const tb=h('table',{style:'width:100%;font-size:12px;border-collapse:collapse'});
+    tb.append(h('tr',{},...['Datum','Art','Wert','σ','Vorhersage','Ergebnis',''].map(x=>h('th',{style:'text-align:left;padding:3px 6px;font-weight:600'},x))));
+    chain.forEach(c=>{const a=c.a;
+      tb.append(h('tr',{},...[tz(a.t),artN[a.type]+(c.guard?' (Schutz)':''),a.type==='ptest'?Object.keys(a.eff||{}).map(T=>`P${T} ${n(a.eff[T],0)}`).join(' · '):a.type==='ramp'?`MAP ${a.value} → ${n(c.mu,1)} W`:a.type==='test20'?`P20 ${a.value} → ${n(c.mu,1)} W`:`${a.value} W`,a.type==='ptest'?'–':a.type==='test20'?`${n(c.sgL,1)}/${n(c.sgR,1)} W`:`${n(c.sg,1)} W`,`${c.pred.med} W (σ ${n(c.pred.sd,1)})`,a.type==='ptest'?'nur R(T)':`${c.res.med} W (P10 ${c.res.p10}, P90 ${c.res.p90})`].map(x=>h('td',{style:'padding:3px 6px;white-space:nowrap'},x)),
+        h('td',{style:'padding:3px 6px'},h('button',{type:'button',class:'btn',onclick:async()=>{S.settings.ftpAnchors=(S.settings.ftpAnchors||[]).filter(x=>x.id!==a.id);save();await FtpCalc.run('Anker gelöscht');ftpPage()}},'Löschen'))));
+      if(a.note||c.upd.length)tb.append(h('tr',{},h('td',{colspan:7,style:'padding:0 6px 4px;color:var(--ink2);white-space:normal'},[a.note?'Notiz: '+a.note:'',c.upd.length?'Gelernt: '+c.upd.join(' · '):''].filter(Boolean).join(' – '))))});
+    alist.append(tb);
+  };
+  paintA();
+  const dt=h('input',{type:'datetime-local',class:'inp',style:'width:auto',value:tz(now).replace(' ','T')}),
+    vl=h('input',{type:'number',class:'inp',placeholder:'FTP in W',style:'width:110px',inputmode:'decimal'}),
+    sg=h('input',{type:'number',class:'inp',placeholder:'σ in W (optional)',style:'width:150px',inputmode:'decimal'}),
+    nt=h('input',{type:'text',class:'inp',placeholder:'Notiz',style:'width:140px'});
+  aform.append(dt,vl,sg,nt,h('button',{type:'button',class:'btn',onclick:async()=>{
+    const v=parseFloat(vl.value),t=Date.parse(dt.value);
+    if(!(v>=50&&v<=1000)){toast('Wert in W eingeben');return}
+    if(!isFinite(t)||t>Date.now()+6e4){toast('Datum nicht in der Zukunft');return}
+    const a={id:'a'+Date.now().toString(36),t,type:'manual',value:v,note:nt.value.trim()};
+    const s2=parseFloat(sg.value);if(s2>0)a.sigma=s2;
+    (S.settings.ftpAnchors=S.settings.ftpAnchors||[]).push(a);save();await FtpCalc.run('Anker hinzugefügt');ftpPage()}},'Anker hinzufügen'));
+  const bl=await ftpBoundsAll(ak?ak.learn:null);
+  if(cur()!=='ftp')return;
+  drawBoundsAll(bcv,bl);
+  btab.textContent=bl.length?bl.map(k=>{const b=k.b,d=new Date(k.run.start).toISOString().slice(0,10);
+    return `${d}  ${String(Math.round((Date.now()-k.run.start)/6048e5*10)/10).replace('.',',')} Wo.  B ${n(b.B,1)} W (${b.Tstar} min)  B_0 ${n(b.B0,1)} W`+(b.upper?`  B_1 ${n(b.B1,1)} W`:'')}).join('\n'):'Keine Schranken (keine Aktivität mit Bestleistungen in den letzten '+ftpParam('bound_max_age_weeks')+' Wochen).';
   const names=await runNames();
   if(cur()!=='ftp')return;
-  const runs=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(runs,Date.now(),ftp,lt);
+  const pr=Object.values((st&&st.points)||{}),ftp=S.settings.ftp,lt=lthr(),L=ftpLine(pr,Date.now(),ftp,lt);
   tab.textContent=lineText(L,ftp,lt);
   const o={ftp,lt,own:null,bAct:null,sel:null},redraw=()=>drawLineChart(cv,L,o);
   bindPick(cv,pt=>{o.sel=pt;pk.textContent=pickText(pt,L,names);redraw()});
@@ -4866,7 +5265,7 @@ function buildSettings(){
   const hrz=h('div');
   const drawHr=()=>{
     hrz.innerHTML='';
-    hrz.append(h('div',{class:'hint',style:'margin-top:0'},'5 Zonen nach Coggan, bezogen auf die Schwellen-HF (LTHR). Zone 5 fasst die Leistungszonen Z5–Z7 zusammen.'));
+    hrz.append(h('div',{class:'hint',style:'margin-top:0'},'5 Zonen in Prozent der maximalen Herzfrequenz.'));
     hrZones().forEach(z=>hrz.append(h('div',{class:'zrow'},h('i',{style:`background:${z.col}`}),h('b',{},`Z${z.z}`),
       h('span',{style:'margin:0 auto 0 0;text-align:left'},z.name),
       h('span',{},`${z.z===1?`< ${z.hi+1}`:z.z===5?`≥ ${z.lo}`:`${z.lo}–${z.hi}`} bpm · ${z.z===1?`< ${z.pHi+1}`:z.z===5?`≥ ${z.pLo}`:`${z.pLo}–${z.pHi}`} %`))));
@@ -4874,7 +5273,7 @@ function buildSettings(){
   const lthrBox=h('div');
   const drawLthr=()=>{lthrBox.innerHTML='';
     const man=!!S.settings.lthr;
-    lthrBox.append(field('Schwellen-HF (LTHR)',{get:()=>lthr(),set:v=>{S.settings.lthr=Math.round(v);save()},step:1,min:80,max:230,unit:'bpm',cb:()=>{drawLthr();drawHr()}}),
+    lthrBox.append(field('HF bei FTP ohne Drift',{get:()=>lthr(),set:v=>{S.settings.lthr=Math.round(v);save()},step:1,min:80,max:230,unit:'bpm',cb:()=>{drawLthr();drawHr()}}),
       h('div',{class:'hint'},man?'Manuell eingestellt.':`Berechnet: ${Math.round(ftpParam('lthr_hr_max_ratio')*100)} % der maximalen Herzfrequenz.`),
       ...(man?[h('div',{class:'addrow'},h('button',{type:'button',class:'btn',onclick:()=>{delete S.settings.lthr;save();drawLthr();drawHr()}},'Auf berechnet zurück'))]:[]))};
   drawLthr();
@@ -5030,7 +5429,6 @@ function buildSettings(){
   sec('sich','Sicherung','lock',[[h('div',{class:'hint',style:'margin-top:0'},'Speichert alle Programme, Kategorien, Einstellungen und das Logbuch als Datei im Download-Ordner.'),
       h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>exportAll()},'Exportieren'),h('button',{class:'btn',onclick:()=>$('#bfile').click()},'Importieren'))]]);
   if(devMode()){
-    SETSEC.ftppage={title:'FTP: Gerade HR_ss(P)',icon:'sliders',groups:[]};
     ftpRows.length=0;
     const prog=h('div',{class:'hint',style:'margin-top:0'}),plog=h('pre',{class:'plog'});
     const paint=()=>{
@@ -5165,11 +5563,11 @@ function buildSettings(){
         led('l3',M,'3× magenta: Wattvorgabe nicht übernommen (Programm am Cockpit läuft oder Heimtrainer hat nicht quittiert)')]},
       {n:[h('div',{class:'hint',style:'margin-top:0'},'Blinkende Anzeigen kommen zusätzlich zum Grundzustand der LED. Ist die App verbunden und alles in Ordnung, leuchten die LEDs nur schwach.')]}]);
   }
-  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['diag','ftppage','ftpparams','rpmmodel','gearpage','bikephys','ledinfo']]]:[])];
+  const GROUPS=[['Konto',['konto']],['Training',['body','pzones','hzones','kat']],['App',['app','look','ton','sich']],['Verbindungen',['verb','musik']],...(devMode()?[['Entwicklung',['diag','ftpparams','rpmmodel','gearpage','bikephys','ledinfo']]]:[])];
   body.append(...profileHead());
   GROUPS.forEach(([t,keys])=>body.append(h('div',{class:'sub'},t),h('div',{class:'glass pad sg'},...keys.map(k=>{
     const d=SETSEC[k];
-    return h('button',{type:'button',class:'setrow',onclick:()=>k==='ftppage'?go('ftp'):go('setp',{key:k})},h('span',{class:'si2',html:I(d.icon,24)}),h('span',{},d.title),h('span',{class:'ch',html:I('chevr',18)}));
+    return h('button',{type:'button',class:'setrow',onclick:()=>go('setp',{key:k})},h('span',{class:'si2',html:I(d.icon,24)}),h('span',{},d.title),h('span',{class:'ch',html:I('chevr',18)}));
   }))));
   if(Cloud.name())body.append(h('div',{style:'margin-top:22px;display:flex'},h('button',{type:'button',class:'btn danger',onclick:()=>Cloud.logout()},'Abmelden')));
 }
@@ -5412,7 +5810,7 @@ function analyzeRun(sm,rec){
   const col=(i,mn)=>act.map(r=>r[i]).filter(v=>v!=null&&v>=mn);
   const w=col(2,0),hr=col(4,1),c=col(3,0);
   const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null,max=a=>a.length?Math.max(...a):null;
-  const ftp=sm.ftp||S.settings.ftp,maxHr=sm.hrMax||S.settings.maxHr,Z=hrZones(sm.lthr||lthr(),maxHr);
+  const ftp=sm.ftp||S.settings.ftp,maxHr=sm.hrMax||S.settings.maxHr,Z=hrZones(maxHr);
   const pz=new Array(7).fill(0),hz=new Array(5).fill(0);
   w.forEach(v=>pz[pwrPos(v/ftp*100).i]++);hr.forEach(v=>hz[hrPos(v,Z).i]++);
   const last=k=>{for(let i=rows.length-1;i>=0;i--)if(rows[i][k]!=null)return rows[i][k];return null};
@@ -5422,13 +5820,21 @@ function analyzeRun(sm,rec){
 }
 /* Ergebnis-Karte ganz oben (Standard-Tests): farbig hervorgehoben, Ergebnis lässt sich als neuer FTP / Maximalpuls übernehmen */
 function testCard(sm,R,rec){
-  const ftp=R.kind==='ftp',unit=ftp?'W':'bpm',card=h('div',{class:'glass tres '+(R.valid?'ok':'bad')});
-  card.append(h('div',{class:'trh'},ic(ftp?'bolt':'heart',20),h('span',{},ftp?'FTP-Rampentest':'Maximalpuls-Test'),h('em',{},R.valid?'gültig':'ungültig')));
+  if(R.kind==='ptest'){
+    const card=h('div',{class:'glass tres '+(R.valid?'ok':'bad')});
+    card.append(h('div',{class:'trh'},ic('bolt',20),h('span',{},'P(T)-Test'),h('em',{},R.valid?'gültig':'ungültig')));
+    if(!R.valid){card.append(h('div',{class:'trw'},R.why));return card}
+    R.eff.forEach(e=>card.append(h('div',{class:'trs'},`${e.T} min: ${e.raw} W`+(e.f!==1?` × ${String(e.f).replace('.',',')} (Pause ${Math.round(e.rest/60*10)/10} min) = ${String(e.p).replace('.',',')} W`:''))));
+    card.append(h('div',{class:'trs'},'Die Leistungskurve R(T) wird daraus nachgeführt (FTP-Seite, Entwicklungsmodus).'));
+    return card;
+  }
+  const ftp=R.kind!=='hr',unit=ftp?'W':'bpm',card=h('div',{class:'glass tres '+(R.valid?'ok':'bad')});
+  card.append(h('div',{class:'trh'},ic(ftp?'bolt':'heart',20),h('span',{},R.kind==='test20'?'FTP-20-min-Test':ftp?'FTP-Rampentest':'Maximalpuls-Test'),h('em',{},R.valid?'gültig':'ungültig')));
   if(!R.valid){card.append(h('div',{class:'trw'},R.why));return card}
   const was=(ftp?sm.ftp:sm.hrMax)||(ftp?S.settings.ftp:S.settings.maxHr),d=R.val-was;
   card.append(h('div',{class:'trv'},h('b',{},String(R.val)),h('i',{},unit)),
     h('div',{class:'trs'},d===0?`Unverändert gegenüber bisher (${was} ${unit})`:`${d>0?'+':''}${d} ${unit} (${d>0?'+':''}${Math.round(d/was*1000)/10} %) gegenüber bisher (${was} ${unit})`),
-    h('div',{class:'trs'},ftp?`Beste Minute (MAP) ${R.map} W × 75 %`:'Höchster 5-Sekunden-Mittelwert'),
+    h('div',{class:'trs'},R.kind==='test20'?`Durchschnitt über 20 min (P20) ${R.p20} W × ${ftpParam('test20_factor')*100} %`:ftp?`Beste Minute (MAP) ${R.map} W × 75 %`:'Höchster 5-Sekunden-Mittelwert'),
     ...[sm.test.pause>0?h('div',{class:'trs'},`Pause im Test: ${sm.test.pause} s`):null,
       sm.test.end==='pause'?h('div',{class:'trs'},'Test durch zu lange Pause beendet'):null].filter(Boolean));
   const cur=()=>ftp?S.settings.ftp:S.settings.maxHr,btn=h('button',{type:'button',class:'btn primary'},'');
@@ -5500,7 +5906,7 @@ async function openRun(id){
         h('button',{type:'button',class:'iconbtn glass','aria-label':'Vollbild',html:I('expand',20),onclick:openFs}))));
     attachLd(ld.T);
     requestAnimationFrame(drawLd);
-    if(devMode()){ftpBlockCard(host,sm,A.rows);ftpLineCard(host,sm,A.rows)}
+    if(devMode()){ftpBlockCard(host,sm,A.rows);ftpLineCard(host,sm,A.rows);ftpBoundCard(host,sm,A.rows)}
     const zcard=(title,cols,secs)=>{
       const tot=secs.reduce((a,b)=>a+b,0)||1,mx=Math.max(...secs,1);
       return[h('div',{class:'sub'},title),h('div',{class:'glass pad'},...secs.map((s,i)=>h('div',{class:'zd'},h('b',{},`Z${i+1}`),
@@ -5826,7 +6232,7 @@ $('#bfile').addEventListener('change',async e=>{
   }catch(err){toast('Keine gültige Sicherung')}
 });
 refreshHrMax();
-window.WattLink={Device,compile,ftpBlocks,ftpFit,ftpPoints,ftpLine,get state(){return S}};
+window.WattLink={Device,compile,ftpBlocks,ftpFit,ftpPoints,ftpLine,ftpBounds,fBound,boundText,ftpEstimate,ftpAnchorChain,gridMk,get state(){return S}};
 })();
 </script>
 </body>
