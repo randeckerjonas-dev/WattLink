@@ -1823,6 +1823,8 @@ const soon=()=>toast('Kommt bald');
    Handy → ESP:  "MWOPEN\n"  MyWhoosh-PC darf sich 1 min verbinden
    ESP → Handy:  "HB <n> <Nr>\n" Herzschlag jede Sekunde (ESP antwortet "HK <n>"), "DIAG\n" (Antwort "DG ..."); ESP quittiert jedes SET mit "AK <watt> <1|0|2>"
                  "WATCH <0|1>\n"  Uhr mit dem ESP verbunden (Leistung/HF abonniert)
+   Ab Firmware 9: "SET <watt> <Nr>" (AK trägt Nr zurück), "ID <Start-ID> <Version>" nach dem Verbinden, Programm im ESP: "PCLR", "PB <Dauer> <w0> <w1> ...", "PGO <Lauf-ID> <ms> <0|1|2>",
+                 "HB <n> <Nr> <Programmzeit ms> <0|1|2>"; ESP → App "PE <Lauf-ID> <ms> <0|1|2> <fertig>" (Programmzeit des ESP, wenn die App wieder da ist)
                  "MW <s> <m> <watt> <steigung>\n"  MyWhoosh: s 0 nicht verbunden/1 wartet/2 verbunden, m 0 nichts/1 Workout/2 Freie Fahrt, Steigung in 0,1 % */
 /* ───────── Diagnose ESP ↔ App (Entwicklungsmodus) ─────────
    Zählt und protokolliert: Herzschlag (HB → HK), SET-Quittungen (AK), Lücken in der Nummerierung der Messwerte, Nachlieferung (BF → B),
@@ -1838,11 +1840,16 @@ const Diag={
   persist(){try{localStorage.setItem('wattlink-diag',JSON.stringify(this.log.slice(-400)))}catch(e){}},
   wrErr(e){this.c.wrErr++;if(this.c.wrErr<=20||this.c.wrErr%50===0)this.ev('bad','Schreibfehler zum ESP ('+this.c.wrErr+'.): '+(e&&e.message?e.message:e))},
   set(w){
-    const c=this.c;c.setTx++;this.pend.push({w,t:performance.now(),done:false});if(this.pend.length>30)this.pend.shift();
+    const c=this.c,n=this.setN=(this.setN||0)+1;c.setTx++;this.pend.push({w,n,t:performance.now(),done:false});if(this.pend.length>30)this.pend.shift();
     if(S.settings.diagSet)this.ev('set','SET '+w+' W gesendet');
+    return n;
   },
-  ak(w,r){
-    const now=performance.now(),p=this.pend.find(q=>q.w===w&&!q.ack);if(!p)return;p.ack=true;const lat=now-p.t,c=this.c;
+  ak(w,r,n){
+    const now=performance.now(),c=this.c;
+    /* mit Nummer: genau das richtige SET; ältere SET ohne Quittung hat der ESP überholt (er führt immer nur das neueste aus) */
+    const p=n!=null?this.pend.find(q=>q.n===n):this.pend.find(q=>q.w===w&&!q.ack);if(!p)return;
+    if(n!=null)this.pend.forEach(q=>{if(q.n<n&&!q.ack){if(q.done)c.setNo=Math.max(0,c.setNo-1);q.ack=q.done=true;c.setSup=(c.setSup||0)+1}});
+    p.ack=true;const lat=now-p.t;
     if(lat>c.akMax)c.akMax=lat;
     if(p.done){c.setNo=Math.max(0,c.setNo-1);this.ev('warn','SET '+w+' W: Quittung kam doch noch, nach '+(lat/1000).toFixed(1)+' s')}
     p.done=true;
@@ -1874,7 +1881,7 @@ const Diag={
     if(this.tickAt){const d=now-this.tickAt;if(d>2500&&this.on())this.ev('warn','Timer gedrosselt: der 1-s-Takt kam erst nach '+(d/1000).toFixed(1)+' s'+(document.hidden?' (Seite im Hintergrund)':''))}
     this.tickAt=now;
     if(D.mode==='ble'&&D.state==='on'){
-      const n=++this.hbN;this.sent[n]=now;c.hbTx++;D._write('HB '+n+' '+(D._seq!=null?D._seq+1:0)+'\n');
+      const n=++this.hbN;this.sent[n]=now;c.hbTx++;D._write('HB '+n+' '+(D._seq!=null?D._seq+1:0)+espHbExtra()+'\n');
       Object.keys(this.sent).forEach(k=>{if(now-this.sent[k]>20000)delete this.sent[k]});
       this.pend.forEach(p=>{if(!p.done&&now-p.t>2500){p.done=true;c.setNo++;this.ev('bad','SET '+p.w+' W: keine Quittung nach 2,5 s')}});
       const age=now-D.rxAt;
@@ -1892,7 +1899,7 @@ const Diag={
     if(D.mode!=='ble'||D.state!=='on'){L.push(D.mode==='sim'&&D.state==='on'?'Demo-Modus: keine ESP-Diagnose':'Nicht mit dem ESP verbunden');return L}
     L.push('ESP: '+(this.hkLost?'KEINE ANTWORT seit '+f((now-this.hbAt)/1000)+' s':'antwortet (HK vor '+f((now-this.hbAt)/1000)+' s)')+' · Antwortzeit '+(this.rtt==null?'–':Math.round(this.rtt)+' ms')+', max '+Math.round(c.rttMax)+' ms');
     L.push('Messwerte: Nr '+(D._seq??'–')+', letzte vor '+f((now-D.rxAt)/1000)+' s · Lücken '+c.gaps+' ('+c.gapSec+' s), nachgeliefert '+c.got+', verloren '+c.lost);
-    L.push('SET: '+c.setTx+' gesendet · '+c.setAck+' bestätigt · '+c.setBad+' nicht ausgeführt · '+c.setNo+' ohne Quittung · längste Quittung '+Math.round(c.akMax)+' ms');
+    L.push('SET: '+c.setTx+' gesendet · '+c.setAck+' bestätigt · '+c.setBad+' nicht ausgeführt · '+(c.setSup||0)+' überholt · '+c.setNo+' ohne Quittung · längste Quittung '+Math.round(c.akMax)+' ms');
     L.push('HB: '+c.hbTx+' gesendet, '+c.hbRx+' beantwortet · Schreibfehler '+c.wrErr+' · empfangene Zeilen '+c.lines);
     L.push('Seite: '+(document.hidden?'IM HINTERGRUND':'sichtbar'));
     const d=this.dg;
@@ -1957,7 +1964,7 @@ const Device={
     this.lastSent=w;
     if(this.state!=='on')return;
     if(this.mode==='sim'&&this._sim)this._sim.setpoint=w;
-    else{this._write(`SET ${Math.round(w)}\n`);Diag.set(Math.round(w))}
+    else{const n=Diag.set(Math.round(w));this._write(`SET ${Math.round(w)} ${n}\n`)}
   },
   async getSetpoint(){
     if(this.state!=='on')return null;
@@ -1993,7 +2000,7 @@ const Device={
       let i;while((i=this._buf.indexOf('\n'))>=0){this._line(this._buf.slice(0,i).trim());this._buf=this._buf.slice(i+1)}
     });
     this._dev=dev;
-    this.strap=null;this.trainerOk=null;this.watch=null;this._msig=null;this.mv=null;
+    this.strap=null;this.trainerOk=null;this.watch=null;this._msig=null;this.mv=null;this.fw=0;this._pe=null;this._prog=false;this._boot=null;
     this._write(`HRF ${this.filter()}\n`);   // gewünschten Gurt-Namen an den ESP melden
     this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`);
     Diag.reset();Diag.ev('ok','Mit ESP verbunden');setTimeout(()=>Diag.askDiag(),1200);
@@ -2011,7 +2018,10 @@ const Device={
       this.emit()}
     else if(p[0]==='B'&&this._seq!=null){const q=+p[1];Diag.got(q);if(q<=this._seq&&this.onBack)this.onBack(this._seqAt-(this._seq-q)*1000,+p[2],+p[3],+p[4])}
     else if(p[0]==='HK')Diag.hk(+p[1]);
-    else if(p[0]==='AK')Diag.ak(+p[1],+p[2]);
+    else if(p[0]==='AK')Diag.ak(+p[1],+p[2],p.length>3?+p[3]:null);
+    else if(p[0]==='ID'){this._boot=p[1];this.fw=+p[2]||0;this._pe=null;
+      setTimeout(()=>{if(this.state==='on'&&this.mode==='ble'&&play.running&&!this._prog)espProgSend()},1500)}   // hat der ESP kein passendes Programm gemeldet (PE), bekommt er unseres
+    else if(p[0]==='PE'){this._pe={run:+p[1],e:+p[2],s:+p[3],done:+p[4],at:performance.now()};espPE(this._pe)}
     else if(p[0]==='DG')Diag.dgLine(p.slice(1));
     else if(p[0]==='STAT'){
       const tk=p[1]==='1',sn=+p[2];
@@ -2804,7 +2814,8 @@ V.play={
     setPauseIcon();$('#pl-ovr').classList.remove('show');
     $('#pl-dbg').style.display=Device.mode==='sim'&&Device.state==='on'?'flex':'none';
     if(Device.state!=='on')toast('Nicht verbunden – Programm läuft ohne Gerät');
-    play.rec=[];play.recOff=0;play.startedAt=Date.now();
+    play.rec=[];play.recOff=0;play.startedAt=Date.now();play.rst=null;play.hole=false;play.noAdopt=false;play.awaitPE=0;play.pendDt=0;
+    espProgSend();
     buildArcs();   // Ringe vor dem ersten tick() bauen: mit echten Gerätewerten zeichnet tick() sofort in die Ringe (ohne sie brach der Start ab: keine Werte, keine Zonen, keine Startzeit)
     clearInterval(play.timer);play.timer=setInterval(tick,250);tick();
     clearInterval(play.recT);play.recT=setInterval(recTick,1000);
@@ -3533,7 +3544,10 @@ function setPaused(p,auto){
 function tick(){
   if(!play.running)return;
   autoPause();
-  const now=performance.now(),dt=(now-play.last)/1000;play.last=now;
+  const now=performance.now();let dt=(now-play.last)/1000;play.last=now;
+  /* Seite war eingefroren (Chrome im Hintergrund): hat der ESP das Programm geführt, kommt seine Programmzeit gleich (PE) – die Sprungzeit nicht blind addieren */
+  if(dt>2.5&&Device._prog&&Device.state==='on'&&!play.free&&!play.std){play.awaitPE=now;play.pendDt=dt;dt=0}
+  if(play.awaitPE&&now-play.awaitPE>3000){dt+=play.pendDt||0;play.pendDt=0;play.awaitPE=0}
   if(!play.paused)play.elapsed+=dt;
   if(!play.watchWarned&&play.elapsed>=60){   // Minute 1: Erinnerung, falls keine Uhr am ESP hängt (Aktivität sonst nicht auf der Uhr)
     play.watchWarned=true;
@@ -3755,7 +3769,7 @@ $('#btn-exit').addEventListener('click',askExit);
 function liveSave(){
   if(!play.running||play.i<0||!play.p)return;
   try{localStorage.setItem(LIVEK,JSON.stringify({p:play.p,blocks:play.blocks,total:play.total,elapsed:play.elapsed,std:play.std||null,gaveUp:!!play.gaveUp,pauseSec:play.pauseSec||0,skipped:play.skipped||0,endWhy:play.endWhy||null,free:play.free||null,freeW:play.freeW,gi:play.gear?play.gear.idx:null,
-    startedAt:play.startedAt,rec:play.rec,hrs:play.hrs,cat:play.cat,savedAt:Date.now()}))}catch(e){}
+    startedAt:play.startedAt,recOff:play.recOff||0,rec:play.rec,hrs:play.hrs,cat:play.cat,savedAt:Date.now()}))}catch(e){}
 }
 function liveClear(){try{localStorage.removeItem(LIVEK)}catch(e){}}
 function liveLoad(){try{const d=JSON.parse(localStorage.getItem(LIVEK));return d&&d.p&&Array.isArray(d.blocks)&&Array.isArray(d.rec)?d:null}catch(e){return null}}
@@ -3768,6 +3782,7 @@ function liveRestore(d,start){
   Object.assign(play,{p:d.p,blocks:d.blocks,total:d.total,i:d.free?d.blocks.length-1:-1,elapsed:d.elapsed,paused:true,running:!!start,finished:false,auto:false,zeroSince:0,devSp:null,devSince:0,spBusy:false,spAt:0,sentW:null,lastSendAt:0,
     checked:new Set(),ovr:null,bypass:false,secDrawn:-1,beepRem:0,skipped:d.skipped||0,cat:d.cat,samples:{p:[],h:[]},hrs:d.hrs||[],last:performance.now(),std:d.std,gaveUp:d.gaveUp,pauseSec:d.pauseSec,endWhy:d.endWhy,
     resumeHold:true,rec:d.rec,startedAt:d.startedAt,recOff:Math.round((Date.now()-d.startedAt)/1000)-(lastT+1)});
+  play.rst=!d.free&&!d.std?{idx:d.rec.length,cut:play.recOff,pre:d.recOff||0,done:false}:null;play.hole=false;play.noAdopt=false;play.awaitPE=0;play.pendDt=0;
   if(!start)return;
   applyPlayMode();
   if(play.gear&&d.gi!=null){play.gear.idx=clamp(d.gi,0,play.gear.list.length-1);gearUI()}
@@ -3779,6 +3794,7 @@ function liveRestore(d,start){
   clearInterval(play.recT);play.recT=setInterval(recTick,1000);
   Music.start();buildArcs();startRaf();
   go('play',{resume:true});
+  if(Device._pe&&Device.state==='on')espPE(Device._pe);   // ESP war zuerst verbunden: seine Programmzeit gleich übernehmen
 }
 function liveCheck(){
   const d=liveLoad();if(!d||play.running)return;
@@ -3794,6 +3810,61 @@ function liveCheck(){
         liveClear()}),
       btn('','Verwerfen',async()=>{if(await confirmDialog({title:'Training verwerfen?',text:'Die aufgezeichneten Daten gehen verloren.',ok:'Verwerfen',danger:true})){closeModal(m);liveClear()}}))],()=>{});
 }
+/* ───────── Programm im ESP (ab Firmware 9) ─────────
+   Die App gibt dem ESP das Programm (Blöcke in Watt). Ist die App weg oder eingefroren, setzt der ESP die Zielwatt selbst um (mit Auto-Pause).
+   Mit jedem Herzschlag (HB) sagt die App ihre Programmzeit; kommt sie zurück, meldet der ESP seine Zeit (PE) und die App übernimmt sie. */
+const playRunId=()=>Math.round((play.startedAt||0)/1000);
+const espProgOk=()=>Device.mode==='ble'&&Device.state==='on'&&Device.fw>=9&&play.running&&!play.free&&!play.std&&play.blocks.length>0&&play.blocks.length<=240&&!play.blocks.some(b=>b.free||b.eff||b.open);
+const playState=()=>play.paused?(play.auto?2:1):0;
+function espProgSend(){
+  if(!espProgOk())return;
+  const D=Device,f=S.settings.ftp;
+  D._write('PCLR\n');
+  const bl=play.blocks.map(b=>Math.max(1,Math.round(b.dur))+' '+Math.round(b.p0/100*f)+' '+Math.round(b.p1/100*f));
+  for(let i=0;i<bl.length;i+=6)D._write('PB '+bl.slice(i,i+6).join(' ')+'\n');
+  D._write('PGO '+playRunId()+' '+Math.round(play.elapsed*1000)+' '+playState()+'\n');
+  D._prog=true;
+}
+function espProgClear(){if(Device._prog){Device._prog=false;if(Device.state==='on'&&Device.mode==='ble')Device._write('PCLR\n')}}
+function espHbExtra(){
+  if(!Device._prog||!play.running||play.free||play.std||play.awaitPE||performance.now()-play.last>1500)return'';   // veraltete Zeit nie senden
+  const t=play.paused?play.elapsed:play.elapsed+(performance.now()-play.last)/1000;
+  return ' '+Math.round(t*1000)+' '+playState();
+}
+function espPE(pe){
+  if(!play.running||play.free||play.std||play.noAdopt||pe.run!==playRunId())return;
+  const r=play.rst;
+  if(r&&!r.done){   // wiederhergestelltes Training: die Zeit der Unterbrechung bleibt in der Aufzeichnung, fehlende Sekunden holt recFill beim ESP
+    r.done=true;const sh=r.cut-r.pre;
+    if(sh>0)for(let i=r.idx;i<play.rec.length;i++)play.rec[i][0]+=sh;
+    play.recOff=r.pre;
+  }
+  play.elapsed=Math.min(pe.e/1000,play.total);play.last=performance.now();play.awaitPE=0;play.pendDt=0;
+  const wp=pe.s!==0;
+  if(wp!==play.paused)setPaused(wp,pe.s===2);else if(wp)play.auto=pe.s===2;
+  Device._prog=true;play.hole=true;play._fillN=0;play._fillAt=0;
+  Diag.ev('info','ESP-Programmzeit übernommen: '+Math.round(play.elapsed)+' s'+(pe.done?' (Programm im ESP zu Ende)':''));
+  play.secDrawn=-1;tick();
+  setTimeout(recFill,800);
+}
+/* Lücke in der Aufzeichnung (Seite eingefroren oder Chrome war zu): fehlende Sekunden beim ESP nachfordern (Ringpuffer 1 h) */
+function recFill(){
+  const D=Device,R=play.rec;
+  if(!play.hole||!play.running||D.mode!=='ble'||D.state!=='on'||D._seq==null||R.length<2)return;
+  const now=performance.now();if(now-(play._fillAt||0)<3500)return;
+  let j=-1;for(let i=R.length-1;i>0;i--)if(R[i][0]-R[i-1][0]>1)j=i;   // früheste Lücke
+  if(j<0){play.hole=false;return}
+  const t0=R[j-1][0]+1;
+  if(play._fillT===t0){if(++play._fillN>3){play.hole=false;return}}else{play._fillT=t0;play._fillN=1}
+  const ms=play.startedAt+(t0+(play.recOff||0))*1000;
+  const q=Math.max(D._seq-Math.round((D._seqAt-ms)/1000),D._seq-3599,0);
+  if(q>=D._seq)return;
+  play._fillAt=now;D._write('BF '+q+'\n');
+  Diag.ev('info','Lücke in der Aufzeichnung ab '+fmtTime(t0)+': fordere ab Nr '+q+' beim ESP nach');
+}
+const onBack_=()=>{if(play.running&&Device.state==='on'){play.hole=true;setTimeout(recFill,1500)}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)onBack_()});
+document.addEventListener('resume',onBack_);
 /* Aufzeichnung: 1 Zeile pro Sekunde [Uhrzeit-s, Programm-s, Watt, rpm, HF, Soll-W, pausiert] */
 const REC_COLS=['t','e','w','c','h','g','p','v','d','a'];   // v Geschwindigkeit km/h, d Strecke m, a Höhenmeter (aufwärts)
 function recTick(){
@@ -3804,7 +3875,9 @@ function recTick(){
   play.rec.push([Math.round((Date.now()-play.startedAt)/1000)-(play.recOff||0),Math.round(play.elapsed),
     on&&Device.power!=null?Math.round(Device.power):null,on&&Device.rpm!=null?Math.round(Device.rpm):null,on&&Device.hr?Math.round(Device.hr):null,
     play.paused||!b?null:play.free?(play.freeW!=null?snap5(play.freeW):null):snap5(planAt(b,play.elapsed)/100*S.settings.ftp),play.paused?1:0,...bikeCols]);
-  if(play.rec.length%10===0)liveSave();
+  const R=play.rec;if(R.length>1&&R[R.length-1][0]-R[R.length-2][0]>1)play.hole=true;
+  if(play.hole)recFill();
+  if(R.length%10===0)liveSave();
 }
 /* Nachgelieferter Sekundenwert vom ESP (Lücke durch Verbindungsverlust oder gedrosselten Browser): vorhandene Zeile ersetzen, sonst einfügen */
 function recBackfill(ms,w,c,h){
@@ -3814,7 +3887,10 @@ function recBackfill(ms,w,c,h){
   if(i<0)return;
   const v=[Math.round(w),Math.round(c),h>0?Math.round(h):null];
   if(R[i][0]===t){if(!R[i][6]){R[i][2]=v[0];R[i][3]=v[1];R[i][4]=v[2]}return}
-  const p=R[i];R.splice(i+1,0,[t,p[6]?p[1]:p[1]+(t-p[0]),v[0],v[1],v[2],p[5],p[6],p[7],p[8],p[9]]);
+  /* eingefügte Zeile: Programmzeit, Strecke und Höhenmeter zwischen den Nachbarzeilen verteilen */
+  const p=R[i],nx=R[i+1],f=nx&&nx[0]>p[0]?(t-p[0])/(nx[0]-p[0]):0;
+  const it=(k,d)=>nx&&p[k]!=null&&nx[k]!=null?Math.round((p[k]+(nx[k]-p[k])*f)*d)/d:p[k];
+  R.splice(i+1,0,[t,p[6]?p[1]:nx?it(1,10):p[1]+(t-p[0]),v[0],v[1],v[2],p[5],p[6],p[7],it(8,1),it(9,10)]);
 }
 Device.onBack=recBackfill;
 function buildRun(status){
@@ -3890,6 +3966,7 @@ async function storeRun(sm){
 const canAsk=sm=>sm.moving>=300||Device.mode==='sim';
 function stopRun(){
   clearInterval(play.timer);clearInterval(play.recT);Music.stop();play.running=false;Device.active=false;releaseWake();hideOverride();
+  espProgClear();
   if(play.free==='rpm')Model.stop();
   Device.setPower(IDLE_W);updMini();
   if(Cloud.pending)Cloud.apply(Cloud.pending);   // während des Trainings eingetroffene Cloud-Änderungen jetzt übernehmen
