@@ -126,9 +126,6 @@ details[open] summary{margin-bottom:8px}
 details[open] summary::after{transform:rotate(225deg)}
 @keyframes beat{0%{transform:scale(1)}14%{transform:scale(1.28)}30%,100%{transform:scale(1)}}
 .ring>span.live{animation:beat 1.7s ease-out infinite}
-.statusrow{display:flex;gap:4px;padding:2px 14px 6px}
-.statusrow .pill{flex:1 1 auto;min-width:0;justify-content:center;gap:5px;padding:9px 8px;font-size:13px;white-space:nowrap;color:var(--ink2)}
-.statusrow .pill .ic{flex:none;margin:-5px 0}.statusrow .pill .pt:empty{display:none}.pill .pt{overflow:hidden;text-overflow:ellipsis}
 .setflat{padding:2px 4px 6px}
 .srow{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px;border-top:1px solid rgba(var(--n),.1)}
 .srow:first-child{border-top:0;padding-top:0}
@@ -155,6 +152,26 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .iconbtn{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--stroke);color:var(--a2);flex:none;padding:0}
 .ic{display:block}
 .ptitle{font-size:22px;font-weight:300;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* Verbindungsleiste: App – ESP – Daum, ausgeklappt Gurt/Uhr/PC am ESP */
+.connbar{margin:2px 18px 6px;padding:4px 6px 4px 14px;border-radius:18px;flex:none}
+.cn-row{display:grid;grid-template-columns:34px 1fr 34px 1fr 34px 30px;align-items:center;column-gap:6px}
+.cnode{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;height:42px;border:0;background:none;padding:0;color:var(--ink3);font:inherit;-webkit-tap-highlight-color:transparent;transition:color .2s}
+.cnode.on,.cnode.blink{color:var(--ink)}
+.cnode .ic{flex:none}
+.cnode[hidden],.cn-ext[hidden]{display:none}
+.cnode .pt{font-size:11px;line-height:1.1;color:var(--ink2);white-space:nowrap}.cnode .pt:empty{display:none}
+.cline,.ctree{display:block;width:100%;fill:none;overflow:visible}.cline{height:8px}.ctree{height:26px;padding:0}
+.connbar :is(.cline,.ctree) path{stroke:rgba(var(--n),.28);stroke-width:1.5px;stroke-linecap:round;vector-effect:non-scaling-stroke;transition:stroke .25s}
+.connbar :is(.cline,.ctree) path.flow{display:none}
+.connbar :is(.cline.on,.ctree .on) path{stroke:#2ecf93}
+.connbar :is(.cline.busy,.ctree .busy) path.flow{display:inline;stroke:#2ecf93;stroke-dasharray:14 200;animation:cflow 1.3s linear infinite}
+.connbar :is(.ctree .busy) path.flow{stroke-dasharray:10 60;animation-name:cflow2}
+@keyframes cflow{from{stroke-dashoffset:14}to{stroke-dashoffset:-200}}
+@keyframes cflow2{from{stroke-dashoffset:10}to{stroke-dashoffset:-60}}
+@media (prefers-reduced-motion:reduce){.connbar :is(.cline.busy,.ctree .busy) path.flow{animation:none;stroke-dasharray:3 6}}
+.cn-more{width:30px;height:42px;border:0;background:none;padding:0;color:var(--ink2);display:flex;align-items:center;justify-content:center}
+.cn-more .ic{transform:rotate(90deg);transition:transform .2s}.cn-more[aria-expanded=true] .ic{transform:rotate(-90deg)}
+.cn-ext{padding:0 36px 2px 0}.cn-sub{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .pill{display:flex;align-items:center;gap:8px;padding:9px 14px;font-size:13px;border-radius:99px;color:var(--ink2)}
 .dot{width:8px;height:8px;border-radius:50%;background:#c4bfdc}
 .pill.on .dot{background:#2ecf93;box-shadow:0 0 0 4px rgba(46,207,147,.2)}
@@ -585,6 +602,10 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .sttabs button{position:relative;border:0;background:none;padding:14px 4px 12px;font:inherit;font-size:15.5px;color:var(--ink2);cursor:pointer}
 .sttabs button.on{color:var(--a2);font-weight:500}
 .sttabs button.on::after{content:'';position:absolute;left:24%;right:24%;bottom:0;height:3px;border-radius:3px;background:var(--a2)}
+#st-stat .stzseg.stzseg{display:flex;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0;margin:0 0 16px}
+#st-stat .stzseg button{flex:1 1 auto;padding:9px 10px;white-space:nowrap}
+#st-stat .stzseg.stzseg .ind{top:0;bottom:0;left:0;width:0;background:var(--ind,color-mix(in srgb,var(--ink) 9%,transparent));box-shadow:none;transition:none}
+#st-stat .stzseg.slide .ind{transition:transform .28s cubic-bezier(.2,0,0,1),width .28s cubic-bezier(.2,0,0,1)}
 #st-per{margin-top:10px}#st-per .stnav{margin:4px 0 0}
 #st-stat{touch-action:pan-y}
 .stcc{position:relative;flex:none}.stcc .stdot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -851,17 +872,6 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 :root[data-design=neo] .fab.glass.primary{background:linear-gradient(135deg,var(--a1),var(--a2));color:var(--onacc);border:0;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 :root[data-design=neo] .fab.glass:not(.primary,.danger){border:1px solid rgba(var(--n),.2);box-shadow:0 6px 18px rgba(0,0,0,.22)}
 /* Start (Stufe 3): Statuszeile mit Namen, eFTP und W/kg ohne Kacheln, , Favoriten als Liste */
-:root[data-design=neo] #home .statusrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;margin-left:18px;margin-right:18px;padding:4px 14px;border-radius:14px;background:var(--surf);box-shadow:var(--shadow)}
-:root[data-design=neo] #home .statusrow .pill{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:36px;width:auto;padding:0;background:none;box-shadow:none;border:0;font-size:12.5px;color:var(--ink2)}
-:root[data-design=neo] #home .statusrow .pill>span[data-i]{display:none}
-:root[data-design=neo] #home .statusrow .pill::after{order:1}
-:root[data-design=neo] #home .statusrow .pill .pt{order:2;font-size:12.5px}
-:root[data-design=neo] #conn::after{content:'ESP'}
-:root[data-design=neo] #hrconn::after{content:'Gurt'}
-:root[data-design=neo] #trconn::after{content:'Trainer'}
-:root[data-design=neo] #wconn::after{content:'Uhr'}
-:root[data-design=neo] #mwconn::after{content:'MyWhoosh'}
-:root[data-design=neo] #home .statusrow .pill[hidden]{display:none}
 :root[data-design=neo] #ftp-widget .ftile{background:none;box-shadow:none;border:0;padding:6px 4px;min-height:0;text-align:left;align-items:flex-start}
 :root[data-design=neo] #ftp-widget .fbig{font-size:52px;line-height:1.05}
 :root[data-design=neo] #ftp-widget .flbl{font-size:14px;color:var(--ink2)}
@@ -893,12 +903,23 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
       <div class="grow"></div>
       <button class="syncind glass" id="home-sync" type="button" aria-label="Synchronisierung"></button>
     </header>
-    <div class="statusrow">
-      <button class="pill glass" id="conn" aria-label="ESP"><span class="dot"></span><span data-i="chip" data-s="26"></span><span id="conn-t" class="pt" hidden></span></button>
-      <button class="pill glass" id="hrconn" aria-label="Brustgurt"><span class="dot"></span><span data-i="strap" data-s="30"></span><span id="hrconn-t" class="pt"></span></button>
-      <button class="pill glass" id="trconn" aria-label="Heimtrainer"><span class="dot"></span><span data-i="bike" data-s="29"></span><span id="trconn-t" class="pt" hidden></span></button>
-      <button class="pill glass" id="wconn" aria-label="Uhr" hidden><span class="dot"></span><span data-i="watch" data-s="26"></span></button>
-      <button class="pill glass" id="mwconn" aria-label="MyWhoosh" hidden><span class="dot"></span><span data-i="pc" data-s="26"></span></button>
+    <div class="connbar glass" id="connbar">
+      <div class="cn-row">
+        <span class="cnode on" role="img" aria-label="Diese App"><span data-i="phone" data-s="27"></span></span>
+        <svg class="cline" id="ln-esp" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4H100"/><path class="flow" d="M0 4H100"/></svg>
+        <button type="button" class="cnode" id="conn" aria-label="ESP"><span data-i="chip" data-s="27"></span></button>
+        <svg class="cline" id="ln-tr" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4H100"/><path class="flow" d="M0 4H100"/></svg>
+        <button type="button" class="cnode" id="trconn" aria-label="Heimtrainer"><span data-i="bike" data-s="30"></span></button>
+        <button type="button" class="cn-more" id="cn-more" aria-label="Weitere Verbindungen" aria-expanded="false"><span data-i="chevr" data-s="20"></span></button>
+      </div>
+      <div class="cn-ext" id="cn-ext" hidden>
+        <svg class="ctree" id="cn-tree" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="cn-sub">
+          <button type="button" class="cnode" id="hrconn" aria-label="Brustgurt"><span data-i="strap" data-s="31"></span><span id="hrconn-t" class="pt"></span></button>
+          <button type="button" class="cnode" id="wconn" aria-label="Uhr" hidden><span data-i="watch" data-s="27"></span></button>
+          <button type="button" class="cnode" id="mwconn" aria-label="MyWhoosh" hidden><span data-i="pc" data-s="27"></span></button>
+        </div>
+      </div>
     </div>
     <div class="scroll" id="home-body"></div>
     <div class="fabs abovenav">
@@ -2349,14 +2370,24 @@ const Device={
   }
 };
 function updConn(){
-  const st=Device.state,p=$('#conn');
-  p.className='pill glass '+(st==='on'?'on':st==='connecting'?'busy':'');
+  const st=Device.state,p=$('#conn'),cls=c=>c==='blink'?'busy':c;
+  const line=(el,c)=>el.setAttribute('class',el.classList[0]+' '+cls(c));
+  const esp=st==='on'?'on':st==='connecting'?'busy':'';
+  p.className='cnode '+esp;line($('#ln-esp'),esp);
   p.setAttribute('aria-label','ESP: '+(st==='on'?(Device.mode==='sim'?'Demo':'verbunden'):st==='connecting'?'verbindet':'nicht verbunden – tippen zum Verbinden'));
-  const si=strapInfo();$('#hrconn').className='pill glass '+si.c;$('#hrconn-t').textContent=/bpm/.test(si.t)?si.t:'';
-  const ti=trainerInfo();$('#trconn').className='pill glass '+ti.c;
-  const wc=$('#wconn');wc.hidden=!S.settings.watch;wc.className='pill glass '+watchInfo().c;
-  const mc=$('#mwconn');mc.hidden=!S.settings.mw;mc.className='pill glass '+mwInfo().c;
+  const si=strapInfo(),ti=trainerInfo();$('#hrconn').className='cnode '+si.c;$('#hrconn-t').textContent=/bpm/.test(si.t)?si.t:'';
+  $('#trconn').className='cnode '+ti.c;line($('#ln-tr'),ti.c);
+  const wc=$('#wconn'),mc=$('#mwconn'),wi=watchInfo(),mi=mwInfo();
+  wc.hidden=!S.settings.watch;wc.className='cnode '+wi.c;mc.hidden=!S.settings.mw;mc.className='cnode '+mi.c;
+  /* Äste vom ESP (Mitte der Leiste) zu den ausgeklappten Geräten */
+  const kids=[si.c,!wc.hidden&&wi.c,!mc.hidden&&mi.c].filter(c=>c!==false),tree=$('#cn-tree'),sig=kids.map(cls).join();
+  if(tree.dataset.sig===sig+'|'+kids.length)return;tree.dataset.sig=sig+'|'+kids.length;
+  tree.innerHTML=kids.map((c,i)=>{const x=(i+.5)*100/kids.length,d=`M50 0C50 15 ${x} 11 ${x} 26`;return`<g class="${cls(c)}"><path d="${d}"/><path class="flow" d="${d}"/></g>`}).join('');
 }
+$('#cn-more').addEventListener('click',()=>{
+  const ex=$('#cn-ext'),open=ex.hidden;ex.hidden=!open;$('#cn-more').setAttribute('aria-expanded',open);
+  if(open&&animOn())ex.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none'}],{duration:220,easing:'ease-out'});
+});
 /* MyWhoosh am ESP (meldet der ESP per MW-Zeile); Tippen auf die Pille öffnet 1 min das Verbindungsfenster */
 function mwInfo(){
   const D=Device,m=D.mw;
@@ -6738,6 +6769,9 @@ function stGrid(days,by,num,lo,hi,g,wd,ref){
   days.forEach(d=>{const rs=by[stDayKey(d)]||[];
     el.append(h('div',{class:'stc'},num?h('span',{class:'stn'+(d.toDateString()===td?' today':'')},String(d.getDate())):'',
       h('div',{class:'stdd'},rs.length?stDots(rs,lo,hi,ref):h('i',{class:'stg',style:`width:${g}px;height:${g}px`}))))});
+  /* immer 6 Wochenzeilen, damit nichts darunter springt */
+  for(let i=lead+days.length;i<42;i++)el.append(h('div',{class:'stc','aria-hidden':'true',style:'visibility:hidden'},num?h('span',{class:'stn'},'0'):'',
+    h('div',{class:'stdd'},h('i',{class:'stg',style:`width:${g}px;height:${g}px`}))));
   return el;
 }
 function stCalCard(D){
@@ -6855,7 +6889,11 @@ async function stZEnsure(){
   stZBusy=false;if(ch&&cur()==='stats'&&stt.tab==='stat')drawStats();
 }
 function stZCard(){
-  const card=h('div'),c=stZ;
+  const c=stZ,card=h('div',{class:'glass pad stcal'+(stP.dir?' '+stP.dir:'')+(animOn()&&performance.now()-stP.grow<150?' grow':'')}),list=h('div');
+  /* Auswahl bleibt stehen (nur die Balken werden neu gebaut), damit das graue Feld gleiten kann */
+  const seg=segmented([['hr','Herzfrequenz'],['pw','Leistung'],['cat','Programme']],c.src,k=>{c.src=k;stP.grow=performance.now();card.classList.remove('next','prev');card.classList.toggle('grow',animOn());build();fit()},'stzseg');
+  const fit=()=>{const on=seg.querySelector('button.on'),ind=seg.querySelector('.ind');if(on&&on.offsetWidth){ind.style.width=on.offsetWidth+'px';ind.style.transform=`translateX(${on.offsetLeft}px)`}};
+  card.append(seg,list);
   const build=()=>{
     const D=stBarData(),a=+D.B[0].s,e=+D.B[D.B.length-1].e,runs=stt.list.filter(r=>r.start>=a&&r.start<e);
     if(runs.some(r=>r.zv!==1&&!stZSkip.has(r.id)))stZEnsure();
@@ -6873,13 +6911,11 @@ function stZCard(){
       rows=sum.map((v,i)=>({l:'Z'+(i+1),col:cols[i],v}));
     }
     const tot=rows.reduce((x,y)=>x+y.v,0),mx=Math.max(...rows.map(x=>x.v),1);
-    const body=h('div',{class:'glass pad stcal'+(stP.dir?' '+stP.dir:'')+(animOn()&&performance.now()-stP.grow<150?' grow':'')});
+    const body=list;list.replaceChildren();
     if(!tot)body.append(h('div',{class:'hint',style:'margin:8px 0;text-align:center'},stt.list.some(r=>r.zv!==1&&!stZSkip.has(r.id))?'Wird berechnet …':'Keine Daten'));
     else rows.forEach(o=>body.append(h('div',{class:'zr'},h('b',{},o.l),h('div',{class:'zb'},h('i',{style:`width:${o.v/mx*100}%;background:${o.col}`})),h('span',{},o.v?`${fmtMin(o.v)} · ${Math.round(o.v/tot*100)} %`:'–'))));
-    const seg1=segmented([['hr','Herzfrequenz'],['pw','Leistung'],['cat','Programme']],c.src,k=>{c.src=k;stP.grow=performance.now();build()});
-    body.append(seg1);card.replaceChildren(body);
   };
-  build();return card;
+  build();requestAnimationFrame(()=>{fit();requestAnimationFrame(()=>seg.classList.add('slide'))});return card;
 }
 document.addEventListener('pointerdown',e=>{if(stBar.sel!=null&&stBar.cv&&!stBar.cv.contains(e.target)){stBar.sel=null;if(stBar.draw)stBar.draw()}},true);
 /* ───────── Einheit ansehen ───────── */
