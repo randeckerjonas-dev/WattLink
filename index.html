@@ -154,24 +154,25 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .ptitle{font-size:22px;font-weight:300;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* Verbindungsleiste: App – ESP – Daum, ausgeklappt Gurt/Uhr/PC am ESP */
 .connbar{margin:2px 18px 6px;padding:4px 6px 4px 14px;border-radius:18px;flex:none}
-.cn-row{display:grid;grid-template-columns:34px 1fr 34px 1fr 34px 30px;align-items:center;column-gap:6px}
-.cnode{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;height:42px;border:0;background:none;padding:0;color:var(--ink3);font:inherit;-webkit-tap-highlight-color:transparent;transition:color .2s}
+.connbar{position:relative}
+.cn-stage{position:relative;height:42px;overflow:hidden}
+.cn-svg{position:absolute;left:0;top:0;width:100%;height:114px;fill:none;pointer-events:none}
+.cnode{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;width:44px;height:42px;border:0;background:none;padding:0;color:var(--ink3);font:inherit;-webkit-tap-highlight-color:transparent;transition:color .2s}
+.cn-stage>.cnode,.cn-stage>.cn-go{position:absolute;top:0;transform:translateX(-50%)}
+.cn-stage>#hrconn,.cn-stage>#wconn,.cn-stage>#mwconn{top:70px;width:64px;height:44px}
+.cn-stage>.cn-go{top:6px;height:30px;min-height:0;padding:0 9px;border-radius:15px;font-size:12px;white-space:nowrap;flex:none}
 .cnode.on,.cnode.blink{color:var(--ink)}
 .cnode .ic{flex:none}
-.cnode[hidden],.cn-ext[hidden]{display:none}
+.cnode[hidden]{display:none}
 .cnode .pt{font-size:11px;line-height:1.1;color:var(--ink2);white-space:nowrap}.cnode .pt:empty{display:none}
-.cline,.ctree{display:block;width:100%;fill:none;overflow:visible}.cline{height:8px}.ctree{height:26px;padding:0}
-.connbar :is(.cline,.ctree) path{stroke:rgba(var(--n),.28);stroke-width:1.5px;stroke-linecap:round;vector-effect:non-scaling-stroke;transition:stroke .25s}
-.connbar :is(.cline,.ctree) path.flow{display:none}
-.connbar :is(.cline.on,.ctree .on) path{stroke:#2ecf93}
-.connbar :is(.cline.busy,.ctree .busy) path.flow{display:inline;stroke:#2ecf93;stroke-dasharray:14 200;animation:cflow 1.3s linear infinite}
-.connbar :is(.ctree .busy) path.flow{stroke-dasharray:10 60;animation-name:cflow2}
-@keyframes cflow{from{stroke-dashoffset:14}to{stroke-dashoffset:-200}}
-@keyframes cflow2{from{stroke-dashoffset:10}to{stroke-dashoffset:-60}}
-@media (prefers-reduced-motion:reduce){.connbar :is(.cline.busy,.ctree .busy) path.flow{animation:none;stroke-dasharray:3 6}}
-.cn-more{width:30px;height:42px;border:0;background:none;padding:0;color:var(--ink2);display:flex;align-items:center;justify-content:center}
+.cn-svg path{stroke:rgb(var(--n));stroke-width:1.5px;stroke-linejoin:miter}
+.cn-svg .idle{opacity:.28}
+.cn-svg .on path{stroke:#2ecf93}
+.cn-svg .flow path{stroke:#2ecf93;stroke-dasharray:18 200;animation:cflow 1.3s linear infinite}
+@keyframes cflow{from{stroke-dashoffset:18}to{stroke-dashoffset:-100}}
+@media (prefers-reduced-motion:reduce){.cn-svg .flow path{animation:none}}
+.cn-more{position:absolute;right:6px;top:4px;width:30px;height:42px;border:0;background:none;padding:0;color:var(--ink2);display:flex;align-items:center;justify-content:center}
 .cn-more .ic{transform:rotate(90deg);transition:transform .2s}.cn-more[aria-expanded=true] .ic{transform:rotate(-90deg)}
-.cn-ext{padding:0 36px 2px 0}.cn-sub{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .pill{display:flex;align-items:center;gap:8px;padding:9px 14px;font-size:13px;border-radius:99px;color:var(--ink2)}
 .dot{width:8px;height:8px;border-radius:50%;background:#c4bfdc}
 .pill.on .dot{background:#2ecf93;box-shadow:0 0 0 4px rgba(46,207,147,.2)}
@@ -904,22 +905,17 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
       <button class="syncind glass" id="home-sync" type="button" aria-label="Synchronisierung"></button>
     </header>
     <div class="connbar glass" id="connbar">
-      <div class="cn-row">
-        <span class="cnode on" role="img" aria-label="Diese App"><span data-i="phone" data-s="27"></span></span>
-        <svg class="cline" id="ln-esp" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4H100"/><path class="flow" d="M0 4H100"/></svg>
+      <div class="cn-stage" id="cn-stage">
+        <svg class="cn-svg" id="cn-svg" aria-hidden="true"></svg>
+        <span class="cnode on" id="cn-app" role="img" aria-label="Diese App"><span data-i="phone" data-s="27"></span></span>
+        <button type="button" class="btn primary cn-go" id="cn-go">Verbinden</button>
         <button type="button" class="cnode" id="conn" aria-label="ESP"><span data-i="chip" data-s="27"></span></button>
-        <svg class="cline" id="ln-tr" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4H100"/><path class="flow" d="M0 4H100"/></svg>
         <button type="button" class="cnode" id="trconn" aria-label="Heimtrainer"><span data-i="bike" data-s="30"></span></button>
-        <button type="button" class="cn-more" id="cn-more" aria-label="Weitere Verbindungen" aria-expanded="false"><span data-i="chevr" data-s="20"></span></button>
+        <button type="button" class="cnode" id="hrconn" aria-label="Brustgurt"><span data-i="strap" data-s="31"></span><span id="hrconn-t" class="pt"></span></button>
+        <button type="button" class="cnode" id="wconn" aria-label="Uhr" hidden><span data-i="watch" data-s="27"></span></button>
+        <button type="button" class="cnode" id="mwconn" aria-label="MyWhoosh" hidden><span data-i="pc" data-s="27"></span></button>
       </div>
-      <div class="cn-ext" id="cn-ext" hidden>
-        <svg class="ctree" id="cn-tree" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="cn-sub">
-          <button type="button" class="cnode" id="hrconn" aria-label="Brustgurt"><span data-i="strap" data-s="31"></span><span id="hrconn-t" class="pt"></span></button>
-          <button type="button" class="cnode" id="wconn" aria-label="Uhr" hidden><span data-i="watch" data-s="27"></span></button>
-          <button type="button" class="cnode" id="mwconn" aria-label="MyWhoosh" hidden><span data-i="pc" data-s="27"></span></button>
-        </div>
-      </div>
+      <button type="button" class="cn-more" id="cn-more" aria-label="Weitere Verbindungen" aria-expanded="false"><span data-i="chevr" data-s="20"></span></button>
     </div>
     <div class="scroll" id="home-body"></div>
     <div class="fabs abovenav">
@@ -2150,7 +2146,7 @@ const soon=()=>toast('Kommt bald');
    Handy → ESP:  "BF <Nr>\n"     fehlende Werte ab Nr nachliefern (ESP-Ringpuffer 1 h) -> ESP → Handy: "B <Nr> <watt> <rpm> <hf>\n" 
                  "SP <watt>\n"               (Antwort auf GET: am Trainer eingestellte Watt)
    Handy → ESP:  "LEDHB <0|1>\n"  Gurt-LED im Takt der Herzfrequenz
-   Handy → ESP:  "MWOPEN\n"  MyWhoosh-PC darf sich 1 min verbinden
+   Handy → ESP:  "MWOPEN\n"  MyWhoosh-PC darf sich 3 min verbinden (Firmware 10; dazu HRCON, HRDIS, MWDIS, MWAUTO)
    ESP → Handy:  "HB <n> <Nr>\n" Herzschlag jede Sekunde (ESP antwortet "HK <n>"), "DIAG\n" (Antwort "DG ..."); ESP quittiert jedes SET mit "AK <watt> <1|0|2>"
                  "WATCH <0|1>\n"  Uhr mit dem ESP verbunden (Leistung/HF abonniert)
    Ab Firmware 9: "SET <watt> <Nr>" (AK trägt Nr zurück), "ID <Start-ID> <Version>" nach dem Verbinden, Programm im ESP: "PCLR", "PB <Dauer> <w0> <w1> ...", "PGO <Lauf-ID> <ms> <0|1|2>",
@@ -2273,21 +2269,72 @@ const Device={
     w(`MR 2 ${reg[2]}`);w('MRUN 1');
   },
   emit(){this.listeners.forEach(f=>f(this))},
+  retrying:false,hrOff:false,mwOff:false,_want:false,_rt:null,_gen:0,
   async connect(){
     if(this.state!=='off')return;
+    const was=this.retrying;this._stopRetry();
     this.state='connecting';this.emit();
     try{
       if(S.settings.sim){await sleep(800);this.mode='sim';this._startSim()}
       else{await this._connectBle();this.mode='ble'}
-      this.state='on';
-    }catch(e){this.state='off';toast(e&&e.message?e.message:'Verbindung fehlgeschlagen')}
+      this.state='on';this._want=true;
+    }catch(e){this.state='off';toast(e&&e.message?e.message:'Verbindung fehlgeschlagen');if(was)this._retry()}
     this.emit();
   },
   disconnect(){
+    this._want=false;this._stopRetry();
     clearInterval(this._simT);this._sim=null;
-    try{this._dev&&this._dev.gatt.connected&&this._dev.gatt.disconnect()}catch(e){}
+    try{this._dev&&this._dev.gatt.disconnect()}catch(e){}
     if(this.mode==='ble')Diag.ev('info','Von dir getrennt');
     this.state='off';this.mode=null;this.power=this.rpm=this.hr=this.watch=this.mw=null;this.emit();
+  },
+  _stopRetry(){this._gen++;clearTimeout(this._rt);this.retrying=false},
+  /* Nach Verbindungsverlust ohne Chrome-Dialog neu verbinden: erst schnell, dann alle 30 s. Ohne laufendes Training 5 min lang */
+  _retry(){
+    if(!this._dev)return;
+    this._stopRetry();this.retrying=true;
+    const gen=this._gen,since=performance.now(),pause=[.5,1,2,5,10,20,30];let n=0;
+    const next=()=>{this._rt=setTimeout(attempt,pause[Math.min(n++,pause.length-1)]*1000)};
+    const attempt=async()=>{
+      if(gen!==this._gen||this.state!=='off')return;
+      if(!play.running&&performance.now()-since>300000){this.retrying=false;this.emit();return}
+      try{
+        await this._gatt(this._dev,gen);
+        this.retrying=false;this.mode='ble';this.state='on';this.emit();toast('Wieder verbunden');
+      }catch(e){if(gen===this._gen&&this.state==='off')next()}
+    };
+    this.emit();next();
+  },
+  /* App-Start: nur möglich, wenn Chrome sich gekoppelte Geräte merkt (sonst gibt es getDevices nicht) */
+  async autoStart(){
+    if(S.settings.sim||!navigator.bluetooth||!navigator.bluetooth.getDevices)return;
+    try{
+      const d=(await navigator.bluetooth.getDevices()).find(x=>/daum/i.test(x.name||''));
+      if(d&&this.state==='off'){this._dev=d;this._want=true;this._retry()}
+    }catch(e){}
+  },
+  /* Gurt und MyWhoosh trennen / verbinden (Trennen erst ab Firmware 10) */
+  _canDrop(){if(this.mode==='sim'||this.fw>=10)return true;toast('Trennen braucht die Firmware 10 auf dem ESP');return false},
+  strapConnect(){
+    if(this.state!=='on')return;this.hrOff=false;
+    if(this.mode==='sim')this._simSearch('strap',1,2);
+    else this._write(this.fw>=10?'HRCON\n':`HRF ${this.filter()}\n`);
+    toast(`Brustgurt wird ${this.mode==='sim'||this.fw>=10?3:1} min lang gesucht`);
+  },
+  strapDisconnect(){
+    if(this.state!=='on'||!this._canDrop())return;this.hrOff=true;
+    if(this.mode==='sim')this._simSet('strap',0);else this._write('HRDIS\n');
+    toast('Brustgurt getrennt');
+  },
+  mwConnect(){
+    if(this.state!=='on')return;this.mwOff=false;
+    if(this.mode==='sim')this._simSearch('mw',1,2);else this.sendMwOpen();
+    toast(`MyWhoosh: ${this.mode==='sim'||this.fw>=10?3:1} min zum Verbinden`);
+  },
+  mwDisconnect(){
+    if(this.state!=='on'||!this._canDrop())return;this.mwOff=true;
+    if(this.mode==='sim')this._simSet('mw',0);else this._write('MWDIS\n');
+    toast('MyWhoosh getrennt');
   },
   setPower(w){
     w=snap5(w);
@@ -2303,37 +2350,59 @@ const Device={
   },
   simAdjust(d){if(this._sim)this._sim.setpoint=Math.max(0,this._sim.setpoint+d)},
   _startSim(){
-    const s=this._sim={setpoint:0,power:0,hr:68};
+    const s=this._sim={setpoint:0,power:0,hr:68,strap:this.hrOff?0:2,watch:0,mw:0};
     clearInterval(this._simT);
     this._simT=setInterval(()=>{
       const act=this.active;
       s.power=act?Math.max(0,s.power+(s.setpoint-s.power)*.6+(Math.random()-.5)*6):0;
       const hrT=act?70+(s.power/S.settings.ftp)*(S.settings.maxHr*.78-70):62;
       s.hr+=(hrT-s.hr)*.06;
-      this.power=s.power;this.rpm=act?Math.round(90+(Math.random()-.5)*8):0;this.hr=Math.round(s.hr);
-      this.rxAt=performance.now();this.strap=2;this.strapName='Demo-Gurt';this.trainerOk=true;
-      this.emit();
+      this.power=s.power;this.rpm=act?Math.round(90+(Math.random()-.5)*8):0;
+      this.rxAt=performance.now();this.trainerOk=true;
+      this._simApply();
     },1000);
+    this._simApply();
   },
+  _simApply(){
+    const s=this._sim;if(!s)return;
+    this.strap=s.strap;this.strapName=s.strap===2?'Demo-Gurt':'';this.hr=s.strap===2?Math.round(s.hr):0;
+    this.watch=s.watch;this.mw={s:s.mw,m:0,w:0,g:0};this.emit();
+  },
+  _simSet(k,v){if(this._sim){this._sim[k]=v;this._simApply()}},
+  _simSearch(k,busy,done){const s=this._sim;this._simSet(k,busy);setTimeout(()=>{if(this._sim===s&&s&&s[k]===busy)this._simSet(k,done)},2500)},
   async _connectBle(){
     if(!navigator.bluetooth)throw new Error('Web Bluetooth ist in diesem Browser nicht verfügbar');
-    const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+    const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e';
     const dev=await navigator.bluetooth.requestDevice({filters:[{services:[NUS]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{if(this.state==='on')Diag.ev('bad','Verbindung zum ESP getrennt (GATT)');this.state='off';this.mode=null;this.emit();toast('Verbindung getrennt')});
-    const srv=await dev.gatt.connect(),svc=await srv.getPrimaryService(NUS);
-    this._rx=await svc.getCharacteristic(RX);
-    const tx=await svc.getCharacteristic(TX);
-    await tx.startNotifications();
-    this._buf='';
-    tx.addEventListener('characteristicvaluechanged',ev=>{
-      this._buf+=new TextDecoder().decode(ev.target.value);
-      let i;while((i=this._buf.indexOf('\n'))>=0){this._line(this._buf.slice(0,i).trim());this._buf=this._buf.slice(i+1)}
-    });
+    await this._gatt(dev);
+    Diag.reset();Diag.ev('ok','Mit ESP verbunden');setTimeout(()=>Diag.askDiag(),1200);
+  },
+  async _gatt(dev,gen){
+    const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+    const auto=gen!=null,stale=()=>auto&&gen!==this._gen;
+    if(!dev._wl){dev._wl=true;dev.addEventListener('gattserverdisconnected',()=>{
+      if(this._dev!==dev||this.state!=='on'||!this._want)return;
+      Diag.ev('bad','Verbindung zum ESP getrennt (GATT)');this.state='off';this.mode=null;this.emit();
+      toast('Verbindung verloren – verbindet neu');this._retry();
+    })}
+    const abort=auto&&setTimeout(()=>{if(!stale())try{dev.gatt.disconnect()}catch(e){}},15000);
+    try{
+      const srv=await dev.gatt.connect(),svc=await srv.getPrimaryService(NUS);
+      this._rx=await svc.getCharacteristic(RX);this._wq=null;
+      const tx=await svc.getCharacteristic(TX);
+      await tx.startNotifications();
+      if(stale()){if(!this._want)dev.gatt.disconnect();throw new Error('abgebrochen')}
+      this._buf='';
+      tx.oncharacteristicvaluechanged=ev=>{
+        this._buf+=new TextDecoder().decode(ev.target.value);
+        let i;while((i=this._buf.indexOf('\n'))>=0){this._line(this._buf.slice(0,i).trim());this._buf=this._buf.slice(i+1)}
+      };
+    }finally{clearTimeout(abort)}
     this._dev=dev;
     this.strap=null;this.trainerOk=null;this.watch=null;this._msig=null;this.mv=null;this.fw=0;this._pe=null;this._prog=false;this._boot=null;
     this._write(`HRF ${this.filter()}\n`);   // gewünschten Gurt-Namen an den ESP melden
     this._write(`LEDHB ${S.settings.ledHeart?1:0}\n`);
-    Diag.reset();Diag.ev('ok','Mit ESP verbunden');setTimeout(()=>Diag.askDiag(),1200);
+    if(auto)Diag.ev('ok','Automatisch neu verbunden');
   },
   _line(l){
     const p=l.split(/\s+/);Diag.c.lines++;
@@ -2350,6 +2419,7 @@ const Device={
     else if(p[0]==='HK')Diag.hk(+p[1]);
     else if(p[0]==='AK')Diag.ak(+p[1],+p[2],p.length>3?+p[3]:null);
     else if(p[0]==='ID'){this._boot=p[1];this.fw=+p[2]||0;this._pe=null;
+      if(this.fw>=10){if(this.hrOff)this._write('HRDIS\n');if(S.settings.mw&&!this.mwOff)this._write('MWAUTO\n')}   // Suchfenster nach dem Verbinden
       setTimeout(()=>{if(this.state==='on'&&this.mode==='ble'&&play.running&&!this._prog)espProgSend()},1500)}   // hat der ESP kein passendes Programm gemeldet (PE), bekommt er unseres
     else if(p[0]==='PE'){this._pe={run:+p[1],e:+p[2],s:+p[3],done:+p[4],at:performance.now()};espPE(this._pe)}
     else if(p[0]==='DG')Diag.dgLine(p.slice(1));
@@ -2369,30 +2439,74 @@ const Device={
     for(let i=0;i<b.length;i+=20){const c=b.slice(i,i+20);this._wq=(this._wq||Promise.resolve()).then(()=>rx.writeValueWithoutResponse(c)).catch(e=>Diag.wrErr(e))}
   }
 };
+/* Verbindungsleiste: Symbole und Linien werden zusammen berechnet, damit alles gemeinsam gleitet */
+const CN={v:null,to:'',raf:0,open:false,svg:'',c:{}};
 function updConn(){
-  const st=Device.state,p=$('#conn'),cls=c=>c==='blink'?'busy':c;
-  const line=(el,c)=>el.setAttribute('class',el.classList[0]+' '+cls(c));
-  const esp=st==='on'?'on':st==='connecting'?'busy':'';
-  p.className='cnode '+esp;line($('#ln-esp'),esp);
-  p.setAttribute('aria-label','ESP: '+(st==='on'?(Device.mode==='sim'?'Demo':'verbunden'):st==='connecting'?'verbindet':'nicht verbunden – tippen zum Verbinden'));
-  const si=strapInfo(),ti=trainerInfo();$('#hrconn').className='cnode '+si.c;$('#hrconn-t').textContent=/bpm/.test(si.t)?si.t:'';
-  $('#trconn').className='cnode '+ti.c;line($('#ln-tr'),ti.c);
-  const wc=$('#wconn'),mc=$('#mwconn'),wi=watchInfo(),mi=mwInfo();
-  wc.hidden=!S.settings.watch;wc.className='cnode '+wi.c;mc.hidden=!S.settings.mw;mc.className='cnode '+mi.c;
-  /* Äste vom ESP (Mitte der Leiste) zu den ausgeklappten Geräten */
-  const kids=[si.c,!wc.hidden&&wi.c,!mc.hidden&&mi.c].filter(c=>c!==false),tree=$('#cn-tree'),sig=kids.map(cls).join();
-  if(tree.dataset.sig===sig+'|'+kids.length)return;tree.dataset.sig=sig+'|'+kids.length;
-  tree.innerHTML=kids.map((c,i)=>{const x=(i+.5)*100/kids.length,d=`M50 0C50 15 ${x} 11 ${x} 26`;return`<g class="${cls(c)}"><path d="${d}"/><path class="flow" d="${d}"/></g>`}).join('');
+  const st=Device.state,up=st==='on',busy=st==='connecting'||Device.retrying,cls=c=>c==='blink'?'busy':c;
+  const set=(el,c)=>{const k='cnode '+c;if(el.className!==k)el.className=k};
+  const esp=up?'on':busy?'busy':'',si=strapInfo(),ti=trainerInfo(),wi=watchInfo(),mi=mwInfo();
+  set($('#conn'),esp);set($('#trconn'),ti.c);set($('#hrconn'),si.c);set($('#wconn'),wi.c);set($('#mwconn'),mi.c);
+  $('#conn').setAttribute('aria-label','ESP: '+(up?(Device.mode==='sim'?'Demo':'verbunden'):busy?'verbindet':'nicht verbunden'));
+  $('#hrconn-t').textContent=/bpm/.test(si.t)?si.t:'';
+  $('#wconn').hidden=!S.settings.watch;$('#mwconn').hidden=!S.settings.mw;
+  CN.c={esp,tr:cls(ti.c),hr:cls(si.c),w:cls(wi.c),m:cls(mi.c)};
+  cnMove();
 }
-$('#cn-more').addEventListener('click',()=>{
-  const ex=$('#cn-ext'),open=ex.hidden;ex.hidden=!open;$('#cn-more').setAttribute('aria-expanded',open);
-  if(open&&animOn())ex.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none'}],{duration:220,easing:'ease-out'});
-});
-/* MyWhoosh am ESP (meldet der ESP per MW-Zeile); Tippen auf die Pille öffnet 1 min das Verbindungsfenster */
+/* Reihenfolge: beim Ausbreiten gleitet erst der ESP in die Mitte, dann zeichnen sich die Linien; beim Einklappen umgekehrt */
+function cnMove(){
+  const up=Device.state==='on',busy=Device.state==='connecting'||Device.retrying,wide=up||CN.open?1:0;
+  const to={mid:wide,h:CN.open?1:0,daum:wide,tree:CN.open?1:0,go:up||busy||CN.open?0:1},key=JSON.stringify(to);
+  if(CN.to===key){cnDraw();return}
+  CN.to=key;cancelAnimationFrame(CN.raf);
+  const from=CN.v||to,still=!CN.v||matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const shrink=to.daum<from.daum||to.tree<from.tree,moves=Math.abs(to.mid-from.mid)>.01,grows=Math.abs(to.h-from.h)>.01;
+  const lines=shrink?[0,500]:[moves?650:grows?400:0,750],glide=[shrink?500:0,650];
+  const t={mid:glide,h:glide,daum:lines,tree:lines,go:to.go<from.go?[0,200]:[moves?glide[0]+400:0,300]};
+  const t0=performance.now();
+  const step=now=>{
+    let run=false;CN.v={};
+    for(const n in to){
+      const [delay,dur]=t[n],k=still?1:Math.max(0,Math.min(1,(now-t0-delay)/dur));
+      if(k<1&&from[n]!==to[n])run=true;
+      CN.v[n]=from[n]+(to[n]-from[n])*(k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2);
+    }
+    cnDraw();if(run)CN.raf=requestAnimationFrame(step);
+  };
+  step(t0);
+}
+function cnDraw(){
+  const stage=$('#cn-stage'),full=stage.clientWidth,v=CN.v;if(!full||!v)return;
+  const W=full-30,f=n=>Math.round(n*10)/10,lim=n=>Math.max(0,Math.min(1,n));
+  const right=W-22,espX=f(right+(W/2-right)*v.mid);
+  const put=(el,x,a)=>{el.style.left=f(x)+'px';el.style.opacity=a<1?f(a*100)/100:'';el.style.visibility=a>0.01?'':'hidden'};
+  stage.style.height=f(42+v.h*72)+'px';
+  put($('#cn-app'),22,1);put($('#conn'),espX,1);put($('#trconn'),right,lim(v.daum*2-1));
+  put($('#cn-go'),(22+espX)/2,v.go);
+  /* um den Verbinden-Knopf bleibt die Linie unterbrochen wie bei den Symbolen */
+  const gx=(22+espX)/2,half=v.go>.01?($('#cn-go').offsetWidth/2+6)*v.go:0,end=f(espX-19);
+  const lines=half&&gx-half>42&&gx+half<end
+    ?[{d:`M42 21H${f(gx-half)}`,c:CN.c.esp,p:1},{d:`M${f(gx+half)} 21H${end}`,c:CN.c.esp,p:1}]
+    :[{d:`M42 21H${end}`,c:CN.c.esp,p:1}];
+  if(right-espX>40)lines.push({d:`M${f(espX+19)} 21H${f(right-21)}`,c:CN.c.tr,p:v.daum});
+  const kids=[['#hrconn',CN.c.hr],['#wconn',CN.c.w],['#mwconn',CN.c.m]].filter(k=>!$(k[0]).hidden);
+  kids.forEach(([q,c],i)=>{
+    const x=f((i+.5)*W/kids.length);put($(q),x,lim(v.tree*2-1));
+    lines.push({d:Math.abs(x-espX)<1?`M${espX} 38V70`:`M${espX} 38V54H${x}V70`,c,p:v.tree});
+  });
+  /* grau: gemeinsame Deckkraft (Überlappungen werden nicht dunkler), darüber suchend, dann verbunden */
+  const g=(k,list)=>`<g class="${k}">${list.filter(l=>l.p>.01).map(l=>`<path ${k==='flow'?'pathLength="100" ':l.p<.999?`pathLength="1" stroke-dasharray="${f(l.p*100)/100} 2" `:''}d="${l.d}"/>`).join('')}</g>`;
+  const html=g('idle',lines.filter(l=>l.c!=='on'))+g('flow',lines.filter(l=>l.c==='busy'))+g('on',lines.filter(l=>l.c==='on'));
+  if(html!==CN.svg){CN.svg=html;$('#cn-svg').innerHTML=html}
+}
+$('#cn-more').addEventListener('click',()=>{CN.open=!CN.open;$('#cn-more').setAttribute('aria-expanded',CN.open);updConn()});
+$('#cn-go').addEventListener('click',()=>Device.connect());
+if(window.ResizeObserver)new ResizeObserver(()=>cnDraw()).observe($('#cn-stage'));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Device.retrying)Device._retry()});
+window.addEventListener('resize',updConn);
+/* MyWhoosh am ESP (meldet der ESP per MW-Zeile); „Verbinden“ im Dialog öffnet das Verbindungsfenster (3 min) */
 function mwInfo(){
   const D=Device,m=D.mw;
   if(D.state!=='on')return{c:'',d:'ESP nicht verbunden'};
-  if(D.mode==='sim')return{c:'',d:'im Demo-Modus nicht verfügbar'};
   if(!m)return{c:'',d:'keine Info vom ESP'};
   if(m.s===2)return{c:'on',d:'verbunden'+(m.m===1?' · Workout '+m.w+' W':m.m===2?' · Freie Fahrt '+m.g.toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' %':'')};
   if(m.s===1)return{c:'busy',d:'wartet auf den PC'};
@@ -2410,7 +2524,7 @@ function mwApply(){
 function watchInfo(){
   const D=Device;
   if(D.state!=='on')return{c:'',d:'ESP nicht verbunden'};
-  if(D.mode==='sim')return{c:'',d:'im Demo-Modus nicht verfügbar'};
+  if(D.watch===2)return{c:'busy',d:'wird gesucht'};
   if(D.watch===1)return{c:'on',d:'verbunden'};
   if(D.watch===0)return{c:'',d:'nicht verbunden'};
   return{c:'',d:'keine Info vom ESP'};
@@ -2422,8 +2536,8 @@ function strapInfo(){
   const nm=D.strapName?`: ${D.strapName}`:'';
   if(D.strap===2)return{c:'on',t:D.hr?`${D.hr} bpm`:'',d:`verbunden${nm}`};
   if(D.strap===3)return D.hr?{c:'on',t:`${D.hr} bpm`,d:`verbunden${nm}`}:{c:'blink',t:'',d:`verbunden${nm}, aber keine Herzfrequenz (Gurt angelegt und befeuchtet?)`};
-  if(D.strap===1)return{c:'busy',t:'',d:'wird gesucht (1 min)'};
-  if(D.strap===0)return{c:'',t:'',d:'nicht verbunden – Suche beendet, Tippen sucht 1 min neu'};
+  if(D.strap===1)return{c:'busy',t:'',d:'wird gesucht'};
+  if(D.strap===0)return{c:'',t:'',d:'nicht verbunden'};
   return D.hr?{c:'on',t:`${D.hr} bpm`,d:'Herzfrequenz kommt an'}:{c:'',t:'',d:'keine Gurt-Info vom ESP'};
 }
 function trainerInfo(){
@@ -2434,6 +2548,7 @@ function trainerInfo(){
   return{c:'',t:'Heimtrainer',d:'noch keine Rückmeldung'};
 }
 Device.listeners.add(updConn);
+setTimeout(()=>{updConn();Device.autoStart()},0);
 
 /* ───────── Navigation ───────── */
 const V={};
@@ -4260,7 +4375,7 @@ function liveCheck(){
   m=openModal([h('h3',{},'Unterbrochenes Training'),
     h('p',{},`${d.p.name} · ${fmtTime(Math.round(d.elapsed))}${d.free?'':' von '+fmtTime(Math.round(d.total))}`),
     h('div',{style:'display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-top:16px'},
-      btn('primary','Fortsetzen',()=>{closeModal(m);if(play.running)return;liveRestore(d,true);toast('Pausiert – zum Weiterfahren Play drücken')}),
+      btn('primary','Fortsetzen',()=>{closeModal(m);if(play.running)return;if(Device.state==='off')Device.retrying?Device._retry():Device.connect();liveRestore(d,true);toast('Pausiert – zum Weiterfahren Play drücken')}),
       btn('','Als Einheit speichern',async()=>{closeModal(m);
         liveRestore(d,false);const sm=buildRun('aborted');sm.end=d.savedAt;
         if(sm.moving>0){await storeRun(sm)}else toast('Keine Daten aufgezeichnet');
@@ -6357,7 +6472,7 @@ function buildSettings(){
   sec('verb','Verbindungen','rssi',[[connStat,
       h('div',{class:'field',style:'margin-top:14px'},h('div',{class:'fl'},'Name des Brustgurts enthält'),hf),
       h('div',{class:'hint'},'Der ESP verbindet sich mit dem ersten Herzfrequenz-Sensor, dessen Name das enthält (Groß-/Kleinschreibung egal), z. B. „Polar“, „Wahoo“, „Garmin“ oder „HRM“. Leer: irgendein Herzfrequenz-Sensor. Der Gurt darf nicht gleichzeitig mit der Uhr verbunden sein.'),
-      h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>{if(Device.mode==='ble'&&Device.state==='on'){Device.sendFilter();toast('Gurt wird neu gesucht')}else toast('Nur mit verbundenem ESP')}},'Gurt neu suchen'))],
+      h('div',{class:'addrow'},h('button',{class:'btn',onclick:()=>{if(Device.mode==='ble'&&Device.state==='on'){Device.strapConnect()}else toast('Nur mit verbundenem ESP')}},'Gurt neu suchen'))],
     {t:'Uhr',n:[watchRow,watchRemRow]},
     {t:'MyWhoosh',n:[toggleRow('MyWhoosh (PC)',()=>!!S.settings.mw,v=>{S.settings.mw=v;save();updConn()})]},
     {t:'Status-LEDs am ESP',n:[toggleRow('Gurt-LED im Takt der Herzfrequenz',()=>S.settings.ledHeart===true,v=>{S.settings.ledHeart=v;save();Device.sendLed()})]}],()=>{Device.listeners.add(onConn);drawConnStat()});
@@ -7378,21 +7493,30 @@ $('#btn-free').addEventListener('click',async()=>{
   const mode=await pickFreeMode();
   if(mode&&!play.running)go('play',{free:mode});
 });
-$('#hrconn').addEventListener('click',()=>{
-  const D=Device;
-  if(D.state==='on'&&D.mode==='ble'&&D.strap!==2){D.sendFilter();toast('Brustgurt wird 1 min lang gesucht');return}
-  toast('Brustgurt: '+strapInfo().d);
-});
+/* Tippen auf ein Gerät: Dialog mit Status und Aktion – ohne mögliche Aktion nur der Status als Toast */
+function connDialog(title,info,action){
+  if(!action()){toast(`${title}: ${info()}`);return}
+  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  let m;const close=()=>{Device.listeners.delete(upd);closeModal(m)},first=action();
+  const text=h('p',{},cap(info())),btn=h('button',{class:'btn '+(first.danger?'danger':'primary'),onclick:()=>{const a=action();close();if(a)a.run()}},first.label);
+  const upd=()=>{const a=action();text.textContent=cap(info());btn.style.display=a?'':'none';if(a){btn.textContent=a.label;btn.className='btn '+(a.danger?'danger':'primary')}};
+  m=openModal([h('h3',{},title),text,h('div',{class:'btnrow'},h('button',{class:'btn',onclick:close},'Schließen'),btn)],close);
+  Device.listeners.add(upd);
+}
+const isUp=()=>Device.state==='on',drop=(label,run)=>({label,danger:true,run});
+$('#conn').addEventListener('click',()=>connDialog('ESP',
+  ()=>isUp()?(Device.mode==='sim'?'verbunden (Demo)':'verbunden'):Device.state==='connecting'?'verbindet …':Device.retrying?'Verbindung wird gesucht …':'nicht verbunden',
+  ()=>isUp()?drop('Trennen',()=>{Device.disconnect();toast('Getrennt')}):Device.state==='connecting'?null:Device.retrying?drop('Suche beenden',()=>Device.disconnect()):{label:'Verbinden',run:()=>Device.connect()}));
+$('#hrconn').addEventListener('click',()=>connDialog('Brustgurt',()=>strapInfo().d,
+  ()=>!isUp()?null:Device.strap===2||Device.strap===3?drop('Trennen',()=>Device.strapDisconnect()):{label:'Verbinden',run:()=>Device.strapConnect()}));
 $('#trconn').addEventListener('click',()=>toast('Heimtrainer: '+trainerInfo().d));
-$('#wconn').addEventListener('click',()=>toast('Uhr: '+watchInfo().d));
-$('#mwconn').addEventListener('click',()=>{
-  const m=Device.mw;
-  if(Device.mode==='ble'&&Device.state==='on'&&!(m&&m.s===2)){Device.sendMwOpen();toast('MyWhoosh: 1 min zum Verbinden')}
-  else toast('MyWhoosh: '+mwInfo().d);
-});
+/* Uhr: verbindet sich selbst – schalten lässt sie sich nur im Demo-Modus */
+$('#wconn').addEventListener('click',()=>connDialog('Uhr',()=>watchInfo().d,
+  ()=>!isUp()||Device.mode!=='sim'?null:Device.watch===1?drop('Trennen',()=>Device._simSet('watch',0)):{label:'Verbinden',run:()=>Device._simSearch('watch',2,1)}));
+$('#mwconn').addEventListener('click',()=>connDialog('MyWhoosh',()=>mwInfo().d,
+  ()=>!isUp()?null:Device.mw&&Device.mw.s===2?drop('Trennen',()=>Device.mwDisconnect()):{label:'Verbinden',run:()=>Device.mwConnect()}));
 setInterval(mwApply,2000);   // nach dem Ende eines App-Programms wieder das MyWhoosh-Ziel setzen
 $('#btn-create').addEventListener('click',()=>go('create',{draft:newProgram(),isNew:true}));
-$('#conn').addEventListener('click',()=>{Device.state==='on'?(Device.disconnect(),toast('Getrennt')):Device.connect()});
 window.addEventListener('resize',()=>{const v=V[cur()];v&&v.redraw&&v.redraw()});
 history.replaceState({d:0},'');
 updConn();Cloud.listeners.add(updIdentity);render();spHandleRedirect();setTimeout(liveCheck,700);
