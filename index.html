@@ -540,7 +540,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 .fchip.g{background:rgba(46,196,160,.22)}.fchip.y{background:rgba(255,177,66,.28)}.fchip.r{background:rgba(255,90,90,.22)}
 .ftiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .ftile{display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:left;padding:14px;border:0;color:var(--ink);font:inherit;cursor:pointer}
-.htile{gap:4px;min-height:96px}.hdelta{font-size:13px;min-height:18px;color:var(--ink2)}.hdelta.up{color:#2ec4a0}.hdelta.dn{color:#ff5a5a}
+.htile{gap:4px;min-height:96px}.hdelta{font-size:12.5px;min-height:18px;color:var(--ink2)}.hdelta.up{color:#2ec4a0}.hdelta.dn{color:#ff5a5a}
 .ftile .ic{color:var(--a2)}.ftile b{font-weight:400;font-size:16px}.ftile span{font-size:12.5px;color:var(--ink2)}
 .fwf{display:grid;grid-template-columns:118px 1fr 54px;gap:6px 8px;align-items:center}
 .fwf .n{display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--ink)}.fwf .n .ic{color:var(--ink2);flex:none}
@@ -805,6 +805,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 :root[data-design=neo][data-dark] #nbanner{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.16)}
 :root[data-design=neo] .stbar{background:var(--bgs);-webkit-backdrop-filter:none;backdrop-filter:none}
 :root[data-design=neo] .avatar{background-size:cover;background-position:center}
+:root[data-design=neo] .pcard .avatar{background-color:var(--surf2)}
 :root[data-design=neo] :is(.iconbtn.l,.iconbtn.sm,#auth-back,#pl-back,.syncind){background:none!important;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 :root[data-design=neo] .nav button{font-size:0;gap:0}
 :root[data-design=neo][data-dark] .nav .ind{background:rgba(255,255,255,.15);box-shadow:none}
@@ -874,6 +875,7 @@ body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none}
 :root[data-design=neo] .fab.glass:not(.primary,.danger){border:1px solid rgba(var(--n),.2);box-shadow:0 6px 18px rgba(0,0,0,.22)}
 /* Start (Stufe 3): Statuszeile mit Namen, eFTP und W/kg ohne Kacheln, , Favoriten als Liste */
 :root[data-design=neo] #ftp-widget .ftile{background:none;box-shadow:none;border:0;padding:6px 4px;min-height:0;text-align:left;align-items:flex-start}
+:root[data-design=neo] #ftp-widget .ftile+.ftile{border-left:1px solid rgba(var(--n),.14);border-radius:0;padding-left:18px}
 :root[data-design=neo] #ftp-widget .fbig{font-size:52px;line-height:1.05}
 :root[data-design=neo] #ftp-widget .flbl{font-size:14px;color:var(--ink2)}
 :root[data-design=neo] #home-body>.glass.wg{background:none;box-shadow:none;padding:4px 0}
@@ -1329,6 +1331,7 @@ function applyAppearance(){
 applyAppearance();
 /* Besitzer wechseln (Anmelden: Konto, Abmelden: kein Konto): lädt den Speicher des neuen Besitzers; Spotify-Verbindung gehört zum Gerät und bleibt */
 function switchOwner(o){
+  try{FtpCalc.last=null}catch(e){}   // Verlauf gehört zum Konto
   o=o||'';if(o===OWNER)return;
   const sp=S&&S.settings&&S.settings.spId;
   OWNER=o;lsSet('wattlink-owner',o);KEY=keyFor(o);DBN=dbFor(o);LIVEK=liveFor(o);
@@ -1692,6 +1695,7 @@ const Cloud={
       for(const sm of local)if(tomb.has(sm.id)){await runDelete(sm.id);changed=true}   // auf einem anderen Gerät gelöscht
       for(const sm of local)if(!remote.has(sm.id)&&!tomb.has(sm.id)){const rec=await runGet(sm.id,true);if(rec&&!await this.pushRun(sm,rec))throw new Error('push')}
     }finally{this.syncing=false;this.emit()}
+    if(changed&&(cur()==='ftp'||cur()==='home'))render();
     return changed;
   },
   async sync(){try{return await this.syncRuns()}catch(e){this.setSt('err');return false}},
@@ -1858,7 +1862,7 @@ function mainToUnits(m){
 }
 const peakOf=bl=>Math.max(60,...bl.map(b=>Math.max(b.p0,b.p1)));
 /* Automatisches Warmup/Abwärmen: Länge Kurz/Standard/Lang (oder aus); Aufbau nach erster harter Belastung (Intensität, Dauer, Zeitpunkt) */
-const WARM_MIN={easy:[2,4,7],tempo:[3,6,10],thr:[4,8,12],vo2:[5,9,12]},COOL_MIN={easy:[3,5,8],tempo:[3,7,10],hard:[5,10,15]},LEN_IX={short:0,std:1,long:2};
+const WARM_MIN={easy:[2,4,7],tempo:[3,6,10],thr:[4,8,12],vo2:[5,9,12]},COOL_MIN={easy:[2,3,5],tempo:[3,5,7],hard:[5,7,10]},LEN_IX={short:0,std:1,long:2};
 const lenOf=sec=>sec.len||(sec.duration===0?'off':'std');
 function warmProfile(main){
   let t=0,first=null;
@@ -1877,7 +1881,7 @@ function warmDur(len,main){
   if(len==='off')return 0;
   const P=warmProfile(main),row=WARM_MIN[P.cls==='sprint'?'vo2':P.cls],tot=sum(main);
   let D=row[LEN_IX[len]]*60;
-  if(tot<1800)D=Math.min(D,Math.round(Math.max(120,tot*.34)/30)*30);
+  if(tot<1800)D=Math.min(D,Math.round(Math.max(120,tot*[.25,.34,.45][LEN_IX[len]])/30)*30);   // kurzer Hauptteil: eigene Grenze je Länge
   return D;
 }
 function autoWarm(len,main){
@@ -1889,17 +1893,22 @@ function autoWarm(len,main){
   if(cls==='tempo'){
     const lead=Math.min(120,Math.round(D*.3)),T=Math.round(clamp(P.I-5,65,90));
     ramp(D-lead,Math.round(Math.min(70,T)));B(lead,T,T,'Heranführen');return out}
-  let ef,rest,tail;
-  if(cls==='thr'){ef=[{d:90,p:Math.round(clamp(P.I,95,105)),min:45}];rest=[];tail=120}
-  else if(cls==='vo2'){const op=Math.round(clamp(P.I,100,125));ef=[{d:30,p:op,min:15},{d:30,p:op,min:15}];rest=[90];tail=120}
-  else{const op=Math.round(clamp(P.I,120,170));ef=[{d:8,p:op,min:5},{d:8,p:op,min:5},{d:8,p:op,min:5}];rest=[60,60];tail=240}
-  const fixed=ef.reduce((a,e)=>a+e.d,0)+rest.reduce((a,x)=>a+x,0)+tail;
-  const f=Math.min(1,D*.6/fixed),r5=(v,m)=>Math.max(m,Math.round(v*f/5)*5);
-  const efs=ef.map(e=>({...e,d:r5(e.d,e.min)})),rs=rest.map(x=>r5(x,30)),tl=r5(tail,45),used=efs.reduce((a,e)=>a+e.d,0)+rs.reduce((a,x)=>a+x,0)+tl;
-  if(D-used<60){ramp(D-Math.min(90,Math.round(D*.3)),68);B(Math.min(90,Math.round(D*.3)),Math.round(clamp(P.I-5,70,90)),Math.round(clamp(P.I-5,70,90)),'Heranführen');return out}
-  ramp(D-used,70);
-  efs.forEach((e,k)=>{B(e.d,e.p,e.p,`Aktivierung ${k+1}/${efs.length}`);if(k<rs.length)B(rs[k],55,55,'Aktivierung · Pause')});
-  B(tl,55,55,'Erholung');
+  /* Aktivierungen werden nie gekürzt: fehlt der Platz, fällt die zweite weg. Gekürzt werden nur Rampe (und beim Sprint die Erholung danach) */
+  const sprint=cls==='sprint';
+  let acts,pause,lead,tail;
+  if(sprint){const op=Math.round(clamp(P.I,120,170));acts=[[8,Math.min(120,op)],[8,Math.min(140,op)],[8,op]];pause=60;lead=0;tail=[240,120]}
+  else{pause=90;lead=60;tail=[0,0];
+    if(cls==='thr')acts=[[90,Math.round(clamp(P.I,95,105))]];
+    else{const op=Math.round(clamp(P.I,100,115));acts=[[30,op-10],[30,op]]}}
+  const need=a=>a.reduce((n,x)=>n+x[0],0)+pause*(sprint?a.length-1:a.length)+lead;   // ohne Rampe und Sprint-Erholung
+  let minRamp=120;
+  if(acts.length>1&&D-need(acts)-tail[1]<minRamp){acts=acts.filter((x,k)=>k!==1);minRamp=60}
+  if(lead&&D-need(acts)<60)lead=0;   // erst entfällt das Heranführen, nicht die Aktivierung
+  if(D-need(acts)-tail[1]<60){const l=Math.min(90,Math.round(D*.3)),p=Math.round(clamp(P.I-5,70,90));ramp(D-l,68);B(l,p,p,'Heranführen');return out}
+  const tl=sprint?Math.max(tail[1],Math.min(tail[0],D-need(acts)-120)):0;
+  ramp(D-need(acts)-tl,70);
+  acts.forEach(([d,p],k)=>{B(d,p,p,acts.length>1?`Aktivierung ${k+1}/${acts.length}`:'Aktivierung');if(!sprint||k<acts.length-1)B(pause,55,55,'Aktivierung · Pause')});
+  if(sprint)B(tl,55,55,'Erholung');else if(lead)B(lead,75,75,'Heranführen');
   return out;
 }
 function coolDur(len,main){
@@ -1915,7 +1924,10 @@ function autoCool(len,main){
 function manualPhase(list,phase,kind){
   return normBlocks(list).map((b,i)=>({phase,kind,dur:b.dur,p0:b.p0,p1:b.p1,label:`${PHASE[phase]} ${i+1}`}));
 }
+/* „Aus“ gibt es nicht mehr: alte Programme damit bekommen leere Blöcke */
+function dropOff(p){[p.warmup,p.cooldown].forEach(x=>{if(x&&x.mode==='auto'&&lenOf(x)==='off'){x.mode='manual';x.blocks=[];delete x.len;delete x.duration}})}
 function compileParts(p){
+  dropOff(p);
   const main=compileMain(p.main);
   const warm=p.warmup.mode==='auto'?autoWarm(lenOf(p.warmup),main):manualPhase(p.warmup.blocks,'warmup','warmup');
   const cool=p.cooldown.mode==='auto'?autoCool(lenOf(p.cooldown),main):manualPhase(p.cooldown.blocks,'cooldown','cooldown');
@@ -1959,10 +1971,14 @@ function drawChart(host,blocks,total,o={}){
     for(let t=0;t<=total;t+=st){const x=X(t),an=x<30?'start':x>Wd-30?'end':'middle';
       s+=`<text x="${f1(x)}" y="${H-6}" font-size="10" fill="currentColor" opacity=".8" text-anchor="${an}">${t?t/60+' min':'0'}</text>`}
   }
+  const thin=mini?1:2;let top='';
   blocks.forEach(b=>{
     const color=blockColor(b),x0=X(b.t0),x1=X(b.t0+b.dur),w=x1-x0,y0=Y(b.p0),y1=Y(b.p1);
     const op=o.dimAll?.45:a>=0&&b.i!==a?.42:1,cls=!o.dimAll&&b.i===a?'act':'';
-    if(mini||w<4){
+    if(w<thin+(mini?1:.6)){   // sehr kurze Blöcke (Sprints): alle gleich breit und immer sichtbar
+      const x=Math.round(x0+w/2-thin/2),h0=Math.round(Math.min(y0,y1));
+      top+=`<rect x="${x}" y="${h0}" width="${thin}" height="${f1(yb-h0)}" fill="${color}" opacity="${op}" class="${cls}" shape-rendering="crispEdges"/>`;
+    }else if(mini||w<4){
       const g=mini?.5:.3;
       s+=`<polygon points="${f1(x0+g)},${f1(yb)} ${f1(x0+g)},${f1(y0)} ${f1(x1-g)},${f1(y1)} ${f1(x1-g)},${f1(yb)}" fill="${color}" opacity="${op}" class="${cls}"/>`;
     }else{
@@ -1970,6 +1986,7 @@ function drawChart(host,blocks,total,o={}){
       s+=`<polygon points="${f1(x0+i)},${f1(yb-i)} ${f1(x0+i)},${f1(y0+i)} ${f1(x1-i)},${f1(y1+i)} ${f1(x1-i)},${f1(yb-i)}" fill="${color}" stroke="${color}" stroke-width="${f1(2*r)}" stroke-linejoin="round" opacity="${op}" class="${cls}"/>`;
     }
   });
+  s+=top;
   if(o.cursorT!=null){
     const t=clamp(o.cursorT,0,total),b=blocks[blockIndexAt(blocks,t)],x=X(t),y=Y(powerAt(b,t));
     s+=`<line x1="${f1(x)}" x2="${f1(x)}" y1="${padT-4}" y2="${f1(yb)}" stroke="rgba(var(--wr),.92)" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"/>`;
@@ -2694,17 +2711,20 @@ function greeting(){const hr=new Date().getHours();return hr>=5&&hr<12?'Good mor
 function ftpWidget(){
   const kg=S.settings.kg,fmt=n=>String(n).replace('.',','),
     v1=h('div',{class:'fbig'},String(S.settings.ftp),h('i',{},'W')),dl=h('div',{class:'hdelta'}),
-    v2=h('div',{class:'fbig'},kg?fmt((S.settings.ftp/kg).toFixed(2)):'–'),
+    v2=h('div',{class:'fbig'},kg?fmt((S.settings.ftp/kg).toFixed(2)):'–'),d2=h('div',{class:'hdelta'}),
     t1=h('button',{type:'button',class:'ftile glass htile',onclick:()=>switchTab('ftp')},h('div',{class:'flbl'},'eFTP'),v1,dl),
-    t2=h('button',{type:'button',class:'ftile glass htile',onclick:()=>switchTab('ftp')},h('div',{class:'flbl'},'W/kg'),v2,h('div',{class:'hdelta'}));
+    t2=h('button',{type:'button',class:'ftile glass htile',onclick:()=>switchTab('ftp')},h('div',{class:'flbl'},'W/kg'),v2,d2);
   (async()=>{try{
     const D=await ftpLoad();if(!t1.isConnected)return;
-    const e=D.e,pts=ftpHistPts(D),old=pts.filter(p=>p.t<=D.now-60*864e5).pop();
+    const e=D.e,pts=ftpHistPts(D),old=pts.filter(p=>p.t<=D.now-56*864e5).pop();
     v1.firstChild.nodeValue=String(e.med);
     if(kg)v2.firstChild.nodeValue=fmt((e.med/kg).toFixed(2));
-    if(old&&old.med>0){const pc=(e.med-old.med)/old.med*100,r=Math.round(pc*10)/10,up=r>0,dn=r<0;
-      dl.className='hdelta '+(up?'up':dn?'dn':'');
-      dl.textContent=(up?'▲ ':dn?'▼ ':'● ')+fmt(Math.abs(r).toFixed(1))+' %'}
+    /* Änderung gegenüber vor 8 Wochen: positiv grün, sonst rot */
+    if(old&&old.med>0){
+      const trend=(el,v,txt)=>{el.className='hdelta '+(v>0?'up':'dn');el.textContent=(v>0?'▲ +':v<0?'▼ −':'● ±')+txt};
+      const d=e.med-old.med;trend(dl,d,Math.abs(d)+' W');
+      if(kg){const k=Math.round((+(e.med/kg).toFixed(2)-+(old.med/kg).toFixed(2))*100)/100;trend(d2,k,fmt(Math.abs(k).toFixed(2)))}
+    }
   }catch(x){}})();
   return h('div',{class:'ftiles wg',id:'ftp-widget'},t1,t2);
 }
@@ -2891,7 +2911,7 @@ function phasePanel(which){
     cr.dirty=true;drawPanel()},'sm'));
   wrap.append(h('div',{style:'height:10px'}));
   if(sec.mode==='auto'){
-    wrap.append(segmented([['off','Aus'],['short','Kurz'],['std','Standard'],['long','Lang']],lenOf(sec),v=>{sec.len=v;cr.dirty=true;drawPanel()},'sm'));
+    wrap.append(segmented([['short','Kurz'],['std','Standard'],['long','Lang']],lenOf(sec),v=>{sec.len=v;cr.dirty=true;drawPanel()},'sm'));
     const list=h('div'),tot=sum(compileParts(d)[key]);wrap.append(h('div',{class:'sub',style:'margin-top:10px'},'Erzeugte Blöcke'+(tot?' · '+fmtMin(tot):'')),list);
     cr.panelRefresh=()=>{list.innerHTML='';const bl=compileParts(cr.draft)[key];
       if(!bl.length)list.append(h('div',{class:'hint'},'Kein '+name+'.'));
@@ -5080,14 +5100,27 @@ $('#pfile').addEventListener('change',async e=>{
 /* Geht alle Aktivitäten nach Datum durch, führt die vier Rechenschritte (noch leer) pro Tag aus, speichert Zustand pro Tag + Logbuch lokal (kv 'ftp_state'). */
 const kvPut=async(k,v)=>{try{const d=await idbOpen();d.transaction('kv','readwrite').objectStore('kv').put(v,k)}catch(e){}};
 const kvGet=k=>new Promise(async res=>{try{const d=await idbOpen();const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)}catch(e){res(null)}});
+/* Fingerabdruck aller Eingaben der Rechnung: weicht er vom gespeicherten Verlauf ab (z. B. Einheiten erst nach dem Anmelden geladen), wird neu gerechnet */
+function ftpSig(runs){
+  const s=S.settings;
+  return JSON.stringify([s.ftp,s.ftpSource,s.ftpParams||null,s.ftpPoint||null,s.sex,s.birth,s.maxHr,s.hrMaxManual,s.lthr,
+    (s.ftpAnchors||[]).map(a=>[a.id,a.t,a.value]),runs.map(r=>[r.id,r.start,r.rpe||0]).sort((a,b)=>a[1]-b[1])]);
+}
+async function ftpEnsure(){
+  const st=await kvGet('ftp_state');
+  if(!st||st.sig!==ftpSig(await runList()))await FtpCalc.run(st?'Daten geändert':'Verlauf fehlt');
+}
 const FtpCalc={
   running:false,again:false,reason:'',prog:null,last:null,timer:0,onUi:null,
   /* Rechenfunktionen: kommen in Schritt 6; jetzt reichen sie den Zustand unverändert durch */
   ui(){this.onUi&&this.onUi()},
   request(reason){if(!devMode())return;this.reason=reason;clearTimeout(this.timer);this.timer=setTimeout(()=>this.run(),600)},
-  async run(reason){
+  run(reason){
     if(reason)this.reason=reason;
-    if(this.running){this.again=true;return}
+    if(this.running){this.again=true;return this._p}   // wer währenddessen fragt, wartet auf das neue Ergebnis
+    return this._p=this._run();
+  },
+  async _run(){
     this.running=true;
     try{
       do{
@@ -5137,7 +5170,7 @@ const FtpCalc={
         }
         if(aborted)continue;
         L(null,'end',{days:days.length},'fertig');
-        this.last={built_at:Date.now(),reason:why,changed_params:pc,days:out,log,anchors:chain.map(c=>({t:c.a.t,learn:c.learn}))};
+        this.last={built_at:Date.now(),sig:ftpSig(runs),reason:why,changed_params:pc,days:out,log,anchors:chain.map(c=>({t:c.a.t,learn:c.learn}))};
         {const ls=out.length&&out[out.length-1].state;if(ls&&ls.status==='belastbar'&&!S.settings.ptestOpen){S.settings.ptestOpen=true;save()}}
         await kvPut('ftp_state',this.last);
       }while(this.again);
@@ -6017,10 +6050,11 @@ async function ftpLoad(){
   const runs=(await runList()).sort((a,b)=>a.start-b.start),ri=[];
   for(const r of runs){let mmp=r.mmpv===MMP_V?r.mmp:null;if(!mmp){try{const rc=await runGet(r.id);if(rc&&rc.rows)mmp=meanMax(rc.rows)}catch(e){}}ri.push({id:r.id,start:r.start,mmp,rpe:r.rpe})}
   const tP=ftpPriorDate(runs);
+  await ftpEnsure();
   let st=await kvGet('ftp_points');if(!st){await FtpCalc.run('Punkte fehlen');st=await kvGet('ftp_points')}
   const now=Date.now(),base={ftp:S.settings.ftp,src:S.settings.ftpSource,tPrior:tP,runs:ri,lineRuns:Object.values((st&&st.points)||{}),days:ri.map(r=>r.start),memo:{}},
     chain=ftpAnchorChain(base),ak=ftpAnchorFor(chain,now),la=ftpLastAnchor(chain,now),e=ftpEstimate({...base,T:now,anchor:ak?ak.an:null,learn:ak?ak.learn:null});
-  let stt=await kvGet('ftp_state');if(!stt){await FtpCalc.run('Verlauf fehlt');stt=await kvGet('ftp_state')}
+  const stt=await kvGet('ftp_state');
   if(e.status==='belastbar'&&!S.settings.ptestOpen){S.settings.ptestOpen=true;save()}   // P(T)-Test wird dauerhaft sichtbar
   const bl=await ftpBoundsAll(ak?ak.learn:null,now);
   return{now,runs,ri,st,base,chain,ak,la,e,stt,bl};
@@ -6094,7 +6128,7 @@ async function ftpDevPage(){
   {const rs=ftpParam('r_start'),lr=ak?ak.learn.r:rs,Td=ftpParam('bound_durations_min'),t0=now-ftpParam('bound_max_age_weeks')*6048e5,dots=[];
     Td.forEach(T=>{let best=0;ri.forEach(r=>{if(r.mmp&&r.start<=now&&r.start>=t0&&r.mmp[T*60]>best)best=r.mmp[T*60]});if(best>0)dots.push({T,R:best/e.med})});
     drawRT(rcv,{eftp:e.med,start:T=>lnInterp(BOUND_R_T,rs,T),learned:T=>lnInterp(BOUND_R_T,lr,T),dots})}
-  let stt=await kvGet('ftp_state');if(!stt){await FtpCalc.run('Verlauf fehlt');stt=await kvGet('ftp_state')}
+  await ftpEnsure();const stt=await kvGet('ftp_state');
   if(cur()!=='ftpd')return;
   hist.set([...((stt&&stt.days)||[]).filter(d=>d.state&&d.state.med&&d.state.t<now&&dk0(d.state.t)!==dk0(now)).map(d=>({t:d.state.t,med:d.state.med,p10:d.state.p10,p90:d.state.p90})),{t:now,med:e.med,p10:e.p10,p90:e.p90}]);hist.draw();
   /* Anker-Liste und Eingabe */
